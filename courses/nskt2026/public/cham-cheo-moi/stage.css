@@ -80,10 +80,16 @@ button:focus-visible, select:focus-visible, input:focus-visible, .team-chip:focu
 .person-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* QR cố định, không bị hiệu ứng che */
-.qr-card { display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; align-items: center; gap: 6px; border-top: 1px solid #d7e3e0; padding-top: 8px; min-height: 0; overflow: hidden; }
+.qr-card { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center; align-items: center; gap: 6px; border-top: 1px solid #d7e3e0; padding-top: 8px; min-height: 0; overflow: hidden; }
 .qr-crop { height: 100%; max-height: 320px; max-width: 100%; aspect-ratio: 1; overflow: hidden; background: #fff; border: 10px solid #fff; box-shadow: 0 0 0 1px #b9cec9; border-radius: 8px; flex: none; }
 .qr-crop img { display: block; width: 100%; height: 100%; object-fit: contain; background: #fff; image-rendering: pixelated; }
 .qr-pending { align-self: stretch; width: 100%; border: 2px dashed var(--edge); padding: 8px; border-radius: 9px; font-size: 11px; color: var(--secondary); text-align: center; display: grid; align-content: center; gap: 4px; }
+.qr-card > .countdown { grid-row: 1; }
+.qr-card > #qrPending, .qr-card > .qr-crop { grid-row: 2; }
+.qr-card > .qr-label { grid-row: 3; }
+/* Đồng hồ đếm ngược: đỏ đậm, chữ trắng to, nhìn thấy ngay từ xa */
+.countdown { justify-self: stretch; text-align: center; background: #e10613; color: #fff; border-radius: 10px; padding: .12em .3em; font-family: "Consolas", "Courier New", monospace; font-weight: 800; font-size: clamp(20px, 1.9vw, 40px); line-height: 1.1; letter-spacing: .08em; font-variant-numeric: tabular-nums; text-shadow: 0 0 8px #ffffff66; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #e10613; margin: 3px 4px 0; }
+.g-qr .countdown { font-size: 2.2em; margin-bottom: .1em; }
 .qr-label { text-align: center; background: #fff; padding: 2px 8px; z-index: 1; }
 .qr-label b { display: block; font-size: 13px; letter-spacing: 1px; color: var(--text); }
 .qr-label span { display: block; font-size: 11px; color: var(--secondary); margin-top: 2px; }
@@ -121,7 +127,7 @@ body[data-guide="1"] .guide-panel { display: block; }
 .guide em { color: #d71920; font-style: normal; font-weight: 800; }
 .guide mark { background: #ffd23f; padding: 0 4px; font-weight: 800; }
 .g-qr { display: grid; justify-items: center; gap: 8px; text-align: center; }
-.g-qr .qr-big { width: min(56vh, 34vw, 600px); }
+.g-qr .qr-big { width: min(50vh, 34vw, 560px); }
 .g-qr b { font-size: .8em; letter-spacing: .04em; }
 .invite-wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 28px; padding-top: 4px; }
 .invite-wrap p { flex: 1 1 260px; margin: 0; }
@@ -217,6 +223,12 @@ dialog::backdrop { background: #0b1f2a88; }
   .roster-panel { grid-template-rows: auto minmax(150px, 1fr) minmax(220px, 40%); }
 }
 
+/* Màn hình thấp (máy chiếu, laptop nhỏ): thu gọn danh sách đội để đồng hồ và mã QR vẫn hiện đủ, kể cả dòng "QUÉT BẰNG ZALO" */
+@media (max-height: 720px) and (min-width: 761px) {
+  .roster-panel { grid-template-rows: auto minmax(70px, 1fr) minmax(220px, 52%); padding: 12px 16px; }
+  .qr-label span { display: none; }
+}
+
 /* Điện thoại: một cột, cuộn dọc; thẻ nhận xét lên trước, danh sách đội và QR xuống dưới */
 @media (max-width: 760px) {
   body { overflow: auto; }
@@ -242,6 +254,8 @@ dialog::backdrop { background: #0b1f2a88; }
   .guide-panel { overflow: auto; padding: 14px 16px; }
   .guide { grid-template-columns: 1fr; height: auto; }
   .g-qr .qr-big { width: min(70vw, 300px); }
+  .countdown { font-size: 30px; }
+  .g-qr .countdown { font-size: 34px; }
   .review footer { flex-direction: column; gap: 2px; }
   .controls { flex-wrap: wrap; }
   .detail-columns { grid-template-columns: 1fr; }
