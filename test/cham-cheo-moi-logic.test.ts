@@ -94,3 +94,30 @@ describe("màn hình chấm chéo: xử lý thuần", () => {
     expect(L.esc('<b onclick="x">&')).toBe("&lt;b onclick=&quot;x&quot;&gt;&amp;");
   });
 });
+
+describe("đồng hồ đếm ngược đến giờ hết buổi", () => {
+  // 19:44:15 giờ Việt Nam = 12:44:15 UTC.
+  const at = (hh: number, mm: number, ss = 0) => new Date(Date.UTC(2026, 11, 4, hh - 7, mm, ss));
+  it("tính số giây còn lại theo giờ Việt Nam", () => {
+    expect(L.secondsToEnd(at(19, 44, 15), "21:00")).toBe(75 * 60 + 45);
+    expect(L.secondsToEnd(at(21, 0, 0), "21:00")).toBe(0);
+    expect(L.secondsToEnd(at(21, 5, 0), "21:00")).toBeLessThan(0);
+  });
+  it("hiện dạng giờ:phút:giây có số 0 đầu", () => {
+    expect(L.clockText(75 * 60 + 45)).toBe("01:15:45");
+    expect(L.clockText(59)).toBe("00:00:59");
+    expect(L.clockText(-5)).toBe("00:00:00");
+  });
+  it("chỉ hiện trong các giờ cuối trước khi hết buổi, hết giờ thì ẩn", () => {
+    expect(L.countdownText(at(19, 44, 15))).toBe("01:15:45");
+    expect(L.countdownText(at(17, 0, 0))).toBe("04:00:00");
+    expect(L.countdownText(at(16, 59, 59))).toBeNull(); // còn hơn 4 giờ
+    expect(L.countdownText(at(9, 0, 0))).toBeNull();
+    expect(L.countdownText(at(21, 0, 0))).toBeNull(); // đã hết
+    expect(L.countdownText(at(20, 59, 59))).toBe("00:00:01");
+  });
+  it("đổi được giờ kết thúc; giờ sai định dạng thì dùng 21:00", () => {
+    expect(L.countdownText(at(19, 44, 15), "20:30")).toBe("00:45:45");
+    expect(L.countdownText(at(19, 44, 15), "abc")).toBe("01:15:45");
+  });
+});

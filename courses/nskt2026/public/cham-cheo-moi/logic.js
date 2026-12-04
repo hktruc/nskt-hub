@@ -125,6 +125,31 @@ export function todayVN(date = new Date()) {
   return `${p("year")}-${p("month")}-${p("day")}`;
 }
 
+/** Giờ kết thúc buổi học (giờ Việt Nam) để đếm ngược; đổi tạm bằng đường dẫn `?het=20:30`. Chỉ hiện trong số giờ cuối trước khi hết buổi. */
+export const CLASS_END_TIME = "21:00";
+export const COUNTDOWN_WINDOW_H = 4;
+
+/** Số giây từ bây giờ (giờ Việt Nam) đến giờ kết thúc `HH:MM` trong ngày; âm hoặc 0 nếu đã hết. Giờ sai định dạng thì dùng giờ mặc định. */
+export function secondsToEnd(now = new Date(), end = CLASS_END_TIME) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(end).trim()) || /^(\d{1,2}):(\d{2})$/.exec(CLASS_END_TIME);
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const p = (t) => Number(parts.find((x) => x.type === t)?.value);
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 - (p("hour") * 3600 + p("minute") * 60 + p("second"));
+}
+
+/** "01:15:45" từ số giây còn lại. */
+export function clockText(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const two = (n) => String(n).padStart(2, "0");
+  return `${two(Math.floor(s / 3600))}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}`;
+}
+
+/** Chữ đồng hồ đếm ngược, hoặc null khi chưa tới giờ hiện (còn quá `COUNTDOWN_WINDOW_H` giờ) hoặc đã hết giờ. */
+export function countdownText(now = new Date(), end = CLASS_END_TIME) {
+  const sec = secondsToEnd(now, end);
+  return sec > 0 && sec <= COUNTDOWN_WINDOW_H * 3600 ? clockText(sec) : null;
+}
+
 /** Số lượt đang chờ chiếu của mỗi đội nhận, tính từ vị trí `from`. */
 export function pendingOf(records, from = 0) {
   const m = new Map();

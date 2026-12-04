@@ -8,7 +8,7 @@
 //  - Ngày cũ: tự phát từ đầu.
 //  - Hết hàng đợi: luân phiên 12 đội, mỗi đội 10 giây (trừ khi đã ghim đội).
 //  - Mỗi 10 giây hỏi dữ liệu mới. Đổi ngày nhanh không để kết quả cũ ghi đè kết quả mới.
-import { COLORS, PAGE_LIMIT, TEAM_IDS, agoText, esc, fieldsOf, formatDate, GUIDE_HTML, normalizeRecords, paginate, pendingOf, readMs, shortTime, todayVN } from "./logic.js";
+import { COLORS, PAGE_LIMIT, TEAM_IDS, agoText, countdownText, esc, fieldsOf, formatDate, GUIDE_HTML, normalizeRecords, paginate, pendingOf, readMs, shortTime, todayVN } from "./logic.js";
 
 const safeStorage = () => {
   try {
@@ -30,7 +30,7 @@ export function startStage(opts) {
     focus: "T01", pinned: null, pending: new Map(), known: new Set(), queue: [], eventMode: false,
     loading: false, loaded: false, version: 0, signal: "", speed: 1, lastOk: 0, userPaused: false, layout: "khoi", fx: "manh", sound: false, beeps: 0, nguon: null, invite: null, qrOk: false, guide: null,
   };
-  let guideTimer = null, guideLoop = null, readTimer = null, idleTimer = null, signalTimer = null, pollTimer = null, freshTimer = null, quietTimer = null, controller = null;
+  let guideTimer = null, guideLoop = null, readTimer = null, idleTimer = null, signalTimer = null, pollTimer = null, freshTimer = null, countdownTimer = null, quietTimer = null, controller = null;
   let wasPlaying = false, hadIdle = false;
   const today = () => todayVN(now());
   const isToday = () => S.day === today();
@@ -105,8 +105,19 @@ export function startStage(opts) {
     g.style.fontSize = `${size}px`;
     while (box.scrollHeight > box.clientHeight + 1 && size > 10) { size -= 0.5; g.style.fontSize = `${size}px`; }
   }
+  // Đồng hồ đếm ngược đến giờ hết buổi, đặt trên mã QR (cả ở khung danh sách đội và màn hình hướng dẫn).
+  const COUNTDOWN_HTML = '<div class="countdown" data-countdown hidden title="Thời gian còn lại của buổi học" role="timer" aria-label="Thời gian còn lại của buổi học"></div>';
+  const endTime = new URLSearchParams(location.search).get("het") || undefined;
+  function tickCountdown() {
+    const text = isToday() ? countdownText(new Date(), endTime) : null;
+    root.querySelectorAll("[data-countdown]").forEach((el) => {
+      el.hidden = !text;
+      if (text && el.textContent !== text) el.textContent = text;
+    });
+  }
   function drawGuide() {
-    $("#guidePanel").innerHTML = `<div class="guide">${GUIDE_HTML}${S.qrOk ? `<div class="g-qr"><div class="qr-big"><img src="${esc(qrSrc)}" alt="Mã QR chấm chéo cho học viên"></div><b>QUÉT BẰNG ZALO ĐỂ CHẤM CHÉO</b></div>` : ""}</div>`;
+    $("#guidePanel").innerHTML = `<div class="guide">${GUIDE_HTML}${S.qrOk ? `<div class="g-qr">${COUNTDOWN_HTML}<div class="qr-big"><img src="${esc(qrSrc)}" alt="Mã QR chấm chéo cho học viên"></div><b>QUÉT BẰNG ZALO ĐỂ CHẤM CHÉO</b></div>` : ""}</div>`;
+    tickCountdown();
     fitGuide();
   }
   function setGuide(mode) {
@@ -469,6 +480,8 @@ export function startStage(opts) {
     el.dataset.stale = sec > 30 ? "true" : "false";
   }
   freshTimer = setInterval(updateFresh, 1000);
+  countdownTimer = setInterval(tickCountdown, 1000);
+  tickCountdown();
 
   // ---------- Phím tắt ----------
   on(document, "keydown", (e) => {
@@ -571,6 +584,6 @@ export function startStage(opts) {
     switchDay,
     /** Nhảy tới trang n của lượt đang chiếu (dùng khi kiểm tra). */
     showPage(n) { S.page = Math.max(0, Math.min(n, S.pages.length - 1)); renderPage(); },
-    destroy() { stopRead(); clearInterval(guideLoop); clearTimeout(guideTimer); clearInterval(freshTimer); clearTimeout(quietTimer); clearTimeout(signalTimer); clearInterval(idleTimer); clearInterval(pollTimer); controller?.abort(); },
+    destroy() { stopRead(); clearInterval(guideLoop); clearTimeout(guideTimer); clearInterval(freshTimer); clearInterval(countdownTimer); clearTimeout(quietTimer); clearTimeout(signalTimer); clearInterval(idleTimer); clearInterval(pollTimer); controller?.abort(); },
   };
 }
