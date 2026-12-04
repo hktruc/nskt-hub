@@ -150,6 +150,59 @@ export function countdownText(now = new Date(), end = CLASS_END_TIME) {
   return sec > 0 && sec <= COUNTDOWN_WINDOW_H * 3600 ? clockText(sec) : null;
 }
 
+/** Còn bằng này giây thì phát chuông ngắn nhắc "còn 5 phút". */
+export const WARN_SECONDS = 300;
+
+/**
+ * Đọc giờ người trình chiếu gõ vào ô đặt giờ.
+ *  - "10", "10p", "10 phút": đếm ngược 10 phút kể từ bây giờ;
+ *  - "20:30", "20h30", "20h": đếm ngược tới 20:30 hôm nay (giờ Việt Nam).
+ * Trả về { endMs, kind: "phut" | "gio" } hoặc { error } (chữ tiếng Việt để hiện ngay cho người gõ).
+ */
+export function parseTimerInput(text, now = new Date()) {
+  const v = String(text ?? "").normalize("NFC").toLowerCase().replace(/\s+/g, "");
+  const startMs = Math.floor(now.getTime() / 1000) * 1000;
+  let m = /^(\d{1,3})(p|ph|phut|phút|')?$/.exec(v);
+  if (m) {
+    const min = Number(m[1]);
+    if (min < 1 || min > 600) return { error: "Số phút từ 1 đến 600." };
+    return { endMs: startMs + min * 60000, kind: "phut" };
+  }
+  m = /^(\d{1,2})[:h](\d{2})?$/.exec(v);
+  if (m) {
+    const h = Number(m[1]), mi = m[2] === undefined ? 0 : Number(m[2]);
+    if (h > 23 || mi > 59) return { error: "Giờ không hợp lệ (VD 20:30)." };
+    const sec = secondsToEnd(now, `${h}:${String(mi).padStart(2, "0")}`);
+    if (sec <= 0) return { error: "Giờ này đã qua, hãy gõ giờ sau bây giờ." };
+    return { endMs: startMs + sec * 1000, kind: "gio" };
+  }
+  return { error: "Gõ số phút (VD 10) hoặc giờ (VD 20:30)." };
+}
+
+/** Tạo bộ đếm: nếu ngay từ đầu chỉ còn ≤ 5 phút thì coi như đã nhắc, không phát chuông ngắn. */
+export function newTimer(endMs, nowMs) {
+  return { endMs, warned: endMs - nowMs <= WARN_SECONDS * 1000, ended: false };
+}
+
+/**
+ * Một nhịp của bộ đếm: số giây còn lại và chuông cần phát lúc này ("warn" = còn 5 phút, "end" = hết giờ), mỗi chuông chỉ một lần.
+ * Trả về bộ đếm mới (không sửa bộ đếm cũ).
+ */
+export function timerStep(timer, nowMs) {
+  const remaining = Math.max(0, Math.ceil((timer.endMs - nowMs) / 1000));
+  let ring = null;
+  const next = { ...timer };
+  if (remaining <= 0) {
+    if (!timer.ended) ring = "end";
+    next.ended = true;
+    next.warned = true;
+  } else if (!timer.warned && remaining <= WARN_SECONDS) {
+    ring = "warn";
+    next.warned = true;
+  }
+  return { remaining, ring, timer: next };
+}
+
 /** Số lượt đang chờ chiếu của mỗi đội nhận, tính từ vị trí `from`. */
 export function pendingOf(records, from = 0) {
   const m = new Map();

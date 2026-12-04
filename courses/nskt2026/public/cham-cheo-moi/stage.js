@@ -8,7 +8,7 @@
 //  - Ngày cũ: tự phát từ đầu.
 //  - Hết hàng đợi: luân phiên 12 đội, mỗi đội 10 giây (trừ khi đã ghim đội).
 //  - Mỗi 10 giây hỏi dữ liệu mới. Đổi ngày nhanh không để kết quả cũ ghi đè kết quả mới.
-import { COLORS, PAGE_LIMIT, TEAM_IDS, agoText, countdownText, esc, fieldsOf, formatDate, GUIDE_HTML, normalizeRecords, paginate, pendingOf, readMs, shortTime, todayVN } from "./logic.js";
+import { COLORS, PAGE_LIMIT, TEAM_IDS, agoText, clockText, countdownText, esc, fieldsOf, formatDate, GUIDE_HTML, newTimer, normalizeRecords, paginate, parseTimerInput, pendingOf, readMs, shortTime, timerStep, todayVN } from "./logic.js";
 
 const safeStorage = () => {
   try {
@@ -106,14 +106,118 @@ export function startStage(opts) {
     while (box.scrollHeight > box.clientHeight + 1 && size > 10) { size -= 0.5; g.style.fontSize = `${size}px`; }
   }
   // Đồng hồ đếm ngược đến giờ hết buổi, đặt trên mã QR (cả ở khung danh sách đội và màn hình hướng dẫn).
-  const COUNTDOWN_HTML = '<div class="countdown" data-countdown hidden title="Thời gian còn lại của buổi học" role="timer" aria-label="Thời gian còn lại của buổi học"></div>';
+  // Người trình chiếu (không cần đăng nhập) bấm "Đặt giờ" để gõ số phút (VD 10) hoặc giờ kết thúc (VD 20:30): đếm ngược, còn 5 phút
+  // phát chuông ngắn, hết giờ phát chuông dài. Không đặt thì đồng hồ tự đếm tới giờ hết buổi (im lặng).
+  const CD_INNER =
+    '<div class="countdown" data-countdown hidden title="Thời gian còn lại" role="timer" aria-label="Thời gian còn lại"></div>' +
+    '<div class="cd-tools">' +
+    '<button type="button" class="cd-btn" data-cd-open>⏱ Đặt giờ</button>' +
+    '<form class="cd-form" data-cd-form hidden autocomplete="off">' +
+    '<input name="gio" maxlength="8" inputmode="text" placeholder="10 hoặc 20:30" aria-label="Số phút hoặc giờ kết thúc">' +
+    '<button type="submit" class="cd-go">Bắt đầu</button>' +
+    '<button type="button" class="cd-x" data-cd-test title="Nghe thử chuông">🔔</button>' +
+    '<button type="button" class="cd-x" data-cd-stop title="Dừng, bỏ giờ đã đặt" hidden>Dừng</button>' +
+    '</form>' +
+    '<span class="cd-msg" data-cd-msg role="status"></span>' +
+    '</div>';
+  const COUNTDOWN_HTML = `<div class="cd-wrap" data-cdslot>${CD_INNER}</div>`;
+  root.querySelectorAll("[data-cdslot]").forEach((el) => { el.innerHTML = CD_INNER; });
   const endTime = new URLSearchParams(location.search).get("het") || undefined;
+  const TIMER_KEY = "nskt-chamcheo-hengio";
+  const loadTimer = () => {
+    try {
+      const t = JSON.parse(storage.getItem(TIMER_KEY) || "null");
+      return t && Number.isFinite(t.endMs) && now().getTime() - t.endMs < 60000 ? { endMs: t.endMs, warned: !!t.warned, ended: !!t.ended } : null;
+    } catch { return null; }
+  };
+  const saveTimer = () => { try { storage.setItem(TIMER_KEY, JSON.stringify(S.timer)); } catch { /* bỏ qua */ } };
+  S.timer = loadTimer();
+  let cdMsg = "";
   function tickCountdown() {
-    const text = isToday() ? countdownText(new Date(), endTime) : null;
+    let text = null, state = "", manual = false;
+    if (S.timer) {
+      const r = timerStep(S.timer, now().getTime());
+      if (r.timer.warned !== S.timer.warned || r.timer.ended !== S.timer.ended) { S.timer = r.timer; saveTimer(); }
+      if (r.ring) chime(r.ring);
+      text = clockText(r.remaining);
+      manual = true;
+      state = r.remaining <= 0 ? "end" : r.remaining <= 300 ? "warn" : "";
+      // Hết giờ rồi một phút thì tự bỏ, đồng hồ về chế độ tự động.
+      if (r.remaining <= 0 && now().getTime() - S.timer.endMs > 60000) { S.timer = null; saveTimer(); text = null; manual = false; state = ""; }
+    } else if (isToday()) {
+      text = countdownText(now(), endTime);
+    }
     root.querySelectorAll("[data-countdown]").forEach((el) => {
       el.hidden = !text;
       if (text && el.textContent !== text) el.textContent = text;
+      el.dataset.state = state;
+      el.dataset.manual = manual ? "1" : "0";
     });
+    root.querySelectorAll("[data-cd-open]").forEach((b) => { b.textContent = S.timer ? "⏱ Đổi giờ" : "⏱ Đặt giờ"; });
+    root.querySelectorAll("[data-cd-stop]").forEach((b) => { b.hidden = !S.timer; });
+    root.querySelectorAll("[data-cd-msg]").forEach((m) => { m.textContent = cdMsg; });
+  }
+  // Chuông tự tạo bằng trình duyệt (không cần tệp âm thanh). Trình duyệt chỉ cho phát sau khi người dùng bấm vào trang ít nhất một lần.
+  function unlockAudio() {
+    try { audio = audio || new (globalThis.AudioContext || globalThis.webkitAudioContext)(); audio.resume?.(); } catch { audio = null; }
+    return !!audio && audio.state !== "closed";
+  }
+  function bell(freq, at, dur, gain) {
+    for (const [mul, g] of [[1, gain], [2.76, gain * 0.25]]) {
+      const o = audio.createOscillator(), v = audio.createGain();
+      o.type = "sine"; o.frequency.value = freq * mul;
+      v.gain.setValueAtTime(0.0001, at);
+      v.gain.exponentialRampToValueAtTime(g, at + 0.02);
+      v.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      o.connect(v); v.connect(audio.destination);
+      o.start(at); o.stop(at + dur + 0.05);
+    }
+  }
+  function chime(kind) {
+    if (!unlockAudio()) return;
+    try {
+      const t0 = audio.currentTime + 0.03;
+      if (kind === "warn") { bell(988, t0, 0.8, 0.28); bell(1319, t0 + 0.3, 1.0, 0.28); } // ngắn: ~1,3 giây
+      else { // dài: ~7 giây, ba hồi "ding-dong" rồi một tiếng ngân
+        for (let i = 0; i < 3; i++) { bell(988, t0 + i * 1.7, 1.4, 0.34); bell(740, t0 + i * 1.7 + 0.5, 1.5, 0.34); }
+        bell(1319, t0 + 5.3, 2.6, 0.34);
+      }
+    } catch { /* bỏ qua */ }
+  }
+  function wireCountdown() {
+  on(root, "click", (e) => {
+    const t = e.target.closest?.("[data-cd-open], [data-cd-stop], [data-cd-test]");
+    if (!t) return;
+    unlockAudio();
+    const slot = t.closest("[data-cdslot]");
+    if (t.matches("[data-cd-test]")) { chime("warn"); return; }
+    if (t.matches("[data-cd-stop]")) { S.timer = null; saveTimer(); cdMsg = ""; slot?.querySelector("[data-cd-form]")?.setAttribute("hidden", ""); tickCountdown(); return; }
+    const f = slot?.querySelector("[data-cd-form]");
+    if (!f) return;
+    f.hidden = !f.hidden;
+    cdMsg = "";
+    tickCountdown();
+    if (!f.hidden) f.querySelector("input")?.focus();
+  });
+  on(root, "submit", (e) => {
+    const f = e.target.closest?.("[data-cd-form]");
+    if (!f) return;
+    e.preventDefault();
+    const ok = unlockAudio();
+    const r = parseTimerInput(new FormData(f).get("gio"), now());
+    if (r.error) { cdMsg = r.error; tickCountdown(); return; }
+    S.timer = newTimer(r.endMs, now().getTime());
+    saveTimer();
+    cdMsg = ok ? "" : "Bấm vào màn hình một lần để bật chuông.";
+    f.hidden = true;
+    f.reset();
+    tickCountdown();
+  });
+  on(root, "keydown", (e) => {
+    if (e.key === "Escape" && e.target.closest?.("[data-cd-form]")) { e.target.closest("[data-cd-form]").hidden = true; cdMsg = ""; tickCountdown(); }
+  });
+  // Mở trang rồi bấm bất kỳ đâu một lần là chuông đã sẵn sàng (đề phòng hẹn giờ xong mới mở lại trang).
+  on(document, "pointerdown", () => { if (S.timer) unlockAudio(); });
   }
   function drawGuide() {
     $("#guidePanel").innerHTML = `<div class="guide">${GUIDE_HTML}${S.qrOk ? `<div class="g-qr">${COUNTDOWN_HTML}<div class="qr-big"><img src="${esc(qrSrc)}" alt="Mã QR chấm chéo cho học viên"></div><b>QUÉT BẰNG ZALO ĐỂ CHẤM CHÉO</b></div>` : ""}</div>`;
@@ -480,6 +584,7 @@ export function startStage(opts) {
     el.dataset.stale = sec > 30 ? "true" : "false";
   }
   freshTimer = setInterval(updateFresh, 1000);
+  wireCountdown();
   countdownTimer = setInterval(tickCountdown, 1000);
   tickCountdown();
 

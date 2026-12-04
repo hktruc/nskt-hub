@@ -95,6 +95,39 @@ describe("màn hình chấm chéo: xử lý thuần", () => {
   });
 });
 
+describe("đặt giờ đếm ngược của người trình chiếu", () => {
+  const at = (hh: number, mm: number, ss = 0) => new Date(Date.UTC(2026, 11, 4, hh - 7, mm, ss));
+  it("hiểu số phút và giờ kết thúc", () => {
+    const now = at(19, 44, 15);
+    for (const t of ["10", "10p", "10 phút", " 10 Phút "]) expect(L.parseTimerInput(t, now)).toEqual({ endMs: Math.floor(now.getTime() / 1000) * 1000 + 600000, kind: "phut" });
+    for (const t of ["20:30", "20h30", "20H30"]) expect(L.parseTimerInput(t, now)).toEqual({ endMs: at(20, 30, 0).getTime(), kind: "gio" });
+    expect(L.parseTimerInput("21h", now)).toEqual({ endMs: at(21, 0, 0).getTime(), kind: "gio" });
+  });
+  it("báo lỗi dễ hiểu khi gõ sai hoặc giờ đã qua", () => {
+    const now = at(19, 44, 15);
+    for (const t of ["", "abc", "0", "601", "25:00", "20:75", "19:44", "19:00"]) expect(L.parseTimerInput(t, now).error).toBeTruthy();
+    expect(L.parseTimerInput("19:00", now).error).toContain("đã qua");
+  });
+  it("chuông ngắn đúng một lần khi còn 5 phút, chuông dài đúng một lần khi hết giờ", () => {
+    const start = at(20, 0, 0).getTime();
+    let t = L.newTimer(start + 10 * 60000, start);
+    const run = (ms: number) => { const r = L.timerStep(t, ms); t = r.timer; return r; };
+    expect(run(start).ring).toBeNull();
+    expect(run(start + 299_000).ring).toBeNull(); // còn 5:01
+    expect(run(start + 300_000)).toMatchObject({ ring: "warn", remaining: 300 });
+    expect(run(start + 301_000).ring).toBeNull(); // không lặp
+    expect(run(start + 599_000)).toMatchObject({ ring: null, remaining: 1 });
+    expect(run(start + 600_000)).toMatchObject({ ring: "end", remaining: 0 });
+    expect(run(start + 601_000)).toMatchObject({ ring: null, remaining: 0 });
+  });
+  it("hẹn dưới 5 phút thì không phát chuông ngắn, chỉ chuông hết giờ", () => {
+    const start = at(20, 0, 0).getTime();
+    let t = L.newTimer(start + 3 * 60000, start);
+    expect(L.timerStep(t, start + 1000).ring).toBeNull();
+    expect(L.timerStep(t, start + 180_000).ring).toBe("end");
+  });
+});
+
 describe("đồng hồ đếm ngược đến giờ hết buổi", () => {
   // 19:44:15 giờ Việt Nam = 12:44:15 UTC.
   const at = (hh: number, mm: number, ss = 0) => new Date(Date.UTC(2026, 11, 4, hh - 7, mm, ss));
