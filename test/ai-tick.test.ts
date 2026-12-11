@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AI_CONCURRENCY, aiTick } from "../src/scoring/run";
-import { buildWeeklySpec } from "../src/scoring/spec";
+import { AI_VERSION } from "../src/ai/openai";
+import { buildDailySpec, buildWeeklySpec } from "../src/scoring/spec";
 import { createTestDb } from "./helpers/d1";
 import { testEnv } from "./helpers/fixtures";
 
@@ -41,5 +42,23 @@ describe("AI chấm theo nhóm song song", () => {
     const r = await aiTick(env, NOW, denied);
     expect(calls).toBe(AI_CONCURRENCY);
     expect(r).toEqual({ status: "ran", reviewed: 0, failed: AI_CONCURRENCY });
+  });
+
+  it("bài có câu tự luận bắt buộc đã được AI chấm kiểu cũ (chưa có mức sâu sắc): chấm lại đúng một lần", async () => {
+    const { d1, raw } = createTestDb();
+    const t = NOW.toISOString();
+    const q = "01 việc tốt NHỎ hôm nay bạn làm là gì?";
+    const spec = buildDailySpec([q], ["Tự luận"]);
+    raw.exec(`INSERT INTO assignments (id, title, type, due_at, first_seen_at, last_seen_at) VALUES (8,'Ngày','NORMAL','2026-11-05T23:00:00','${t}','${t}')`);
+    raw.prepare("INSERT INTO assignment_specs VALUES (8, 'h', ?, ?, ?)").run(JSON.stringify(spec), t, t);
+    raw.prepare(`INSERT INTO submissions (learner_id, assignment_id, submission_id, status, submitted_at, answers_json, answers_hash, content_hash, first_seen_at, changed_at, last_seen_at)
+      VALUES (1, 8, 801, 'DONE', '2026-11-05T10:00:00', ?, 'h1', 'c', ?, ?, ?)`).run(JSON.stringify([{ question: q, type: "Tự luận", answer: "Em nhường chỗ cho cụ già" }]), t, t, t);
+    raw.prepare(`INSERT INTO ai_reviews (learner_id, assignment_id, answers_hash, version, status, result_json, model, error, attempts, created_at)
+      VALUES (1, 8, 'h1', ?, 'ok', '[{"index":0,"ok":true,"nonsense":false}]', 'm', NULL, 1, ?)`).run(AI_VERSION, t);
+    const env = testEnv(d1, { OPENAI_API_KEY: "KHOA-GIA", OPENAI_MODEL: "gpt-5-nano" });
+    const deep = (async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ items: [{ index: 0, ok: true, nonsense: false, note: "", deep: true }] }) } }] }))) as typeof fetch;
+    expect(await aiTick(env, NOW, deep)).toEqual({ status: "ran", reviewed: 1, failed: 0 });
+    expect(await aiTick(env, NOW, deep)).toEqual({ status: "ran", reviewed: 0, failed: 0 });
   });
 });

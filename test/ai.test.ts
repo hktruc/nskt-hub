@@ -17,10 +17,30 @@ const reply = (content: unknown) =>
   new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status: 200 });
 
 describe("AI chấm bài qua OpenAI", () => {
+  it("câu tự luận bắt buộc của bài ngày: đọc thêm mức sâu sắc (deep), chỉ giữ khi câu đạt", async () => {
+    const ai = fakeOpenAI(() =>
+      reply({ items: [{ index: 0, ok: true, nonsense: false, note: "sâu", deep: true }, { index: 1, ok: false, nonsense: true, note: "đại", deep: true }] }),
+    );
+    const items = [
+      { index: 0, task: "ngay-bat-buoc" as const, question: "01 việc tốt NHỎ hôm nay?", answer: "Em nhường chỗ cho cụ già" },
+      { index: 1, task: "ngay-bat-buoc" as const, question: "Chia sẻ trải nghiệm", answer: "asdf" },
+    ];
+    const out = await reviewItems({ apiKey: KEY, model: "gpt-5-nano", fetchImpl: ai.fetchImpl }, items);
+    expect(out).toEqual({
+      ok: true,
+      verdicts: [
+        { index: 0, ok: true, nonsense: false, note: "sâu", deep: true },
+        { index: 1, ok: false, nonsense: true, note: "đại", deep: false },
+      ],
+    });
+    const prompt = JSON.stringify(ai.calls[0]!.body.messages);
+    expect(prompt).toContain("chánh kiến");
+  });
+
   it("gửi đúng mô hình, khóa ở tiêu đề, yêu cầu JSON theo mẫu; đọc kết quả", async () => {
     const ai = fakeOpenAI(() => reply({ items: [{ index: 3, ok: true, nonsense: false, note: "có đúc kết" }] }));
     const out = await reviewItems({ apiKey: KEY, model: "gpt-5-nano", reasoningEffort: "minimal", fetchImpl: ai.fetchImpl }, [item]);
-    expect(out).toEqual({ ok: true, verdicts: [{ index: 3, ok: true, nonsense: false, note: "có đúc kết" }] });
+    expect(out).toEqual({ ok: true, verdicts: [{ index: 3, ok: true, nonsense: false, note: "có đúc kết", deep: false }] });
     const c = ai.calls[0]!;
     expect(c.url).toBe("https://api.openai.com/v1/chat/completions");
     expect(c.auth).toBe(`Bearer ${KEY}`);

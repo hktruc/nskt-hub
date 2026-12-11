@@ -19,6 +19,8 @@ export type QuestionSpec = {
   expectedVideos?: number;
   /** Câu yêu cầu nộp ảnh: có ảnh là đạt, không cần AI. */
   wantsImage?: boolean;
+  /** Câu tự luận bắt buộc của bài ngày (dấu *): nghiêm túc được điểm câu, sâu sắc được thêm điểm cộng. */
+  essay?: boolean;
 };
 
 export type AssignmentSpec = { type: "NORMAL" | "WEEK"; questions: QuestionSpec[] };
@@ -31,14 +33,19 @@ export function labelPoints(question: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-export function buildDailySpec(questions: string[]): AssignmentSpec {
+/**
+ * `types[i]` là loại câu dh3g ghi ("Tự luận" / "Trắc nghiệm"). dh3g không gửi dấu * (bắt buộc), nên câu nào
+ * không ghi "khuyến khích" được coi là bắt buộc. Câu bắt buộc dạng tự luận được chấm hai mức (xem `essay`).
+ */
+export function buildDailySpec(questions: string[], types: (string | null | undefined)[] = []): AssignmentSpec {
   return {
     type: "NORMAL",
     questions: questions.map((q, index) => {
       const encouraged = /khuyến khích/i.test(q);
-      return encouraged
-        ? { index, question: q, kind: "khuyen-khich", max: labelPoints(q) ?? SCORING.daily.encouragedVideo }
-        : { index, question: q, kind: "bat-buoc", max: labelPoints(q) ?? SCORING.daily.mandatory };
+      if (encouraged) return { index, question: q, kind: "khuyen-khich", max: labelPoints(q) ?? SCORING.daily.encouragedVideo };
+      const base = labelPoints(q) ?? SCORING.daily.mandatory;
+      if (/tự luận/i.test(types[index] ?? "")) return { index, question: q, kind: "bat-buoc", max: base + SCORING.daily.requiredEssayDeep, essay: true };
+      return { index, question: q, kind: "bat-buoc", max: base };
     }),
   };
 }

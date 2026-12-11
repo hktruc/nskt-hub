@@ -56,7 +56,7 @@ export async function refreshSpecs(db: D1Database, now: Date): Promise<number> {
     const longest = subs.reduce<Answer[]>((best, s) => (s.length > best.length ? s : best), []);
     if (longest.length === 0) continue;
     const questions = longest.map((x) => x.question ?? "");
-    const spec = a.type === "NORMAL" ? buildDailySpec(questions) : buildWeeklySpec(questions, subs);
+    const spec = a.type === "NORMAL" ? buildDailySpec(questions, longest.map((x) => x.type)) : buildWeeklySpec(questions, subs);
     const hash = await sha256(JSON.stringify(spec));
     const iso = now.toISOString();
     if (hash === a.questions_hash) {
@@ -102,7 +102,9 @@ export async function aiTick(env: Env, now: Date, fetchImpl?: typeof fetch): Pro
          LEFT JOIN ai_reviews r ON r.learner_id = s.learner_id AND r.assignment_id = s.assignment_id
          WHERE s.submission_id IS NOT NULL
            AND (r.learner_id IS NULL OR r.answers_hash != s.answers_hash OR r.version != ?
-                OR (r.status = 'loi' AND r.attempts < ?))
+                OR (r.status = 'loi' AND r.attempts < ?)
+                -- bài có câu tự luận bắt buộc mà lần AI trước chưa chấm mức "sâu sắc" (kết quả cũ không có trường deep)
+                OR (sp.spec_json LIKE '%"essay":true%' AND r.status = 'ok' AND r.result_json != '[]' AND r.result_json NOT LIKE '%"deep"%'))
          ORDER BY s.submitted_at DESC LIMIT ?`,
       )
       .bind(AI_VERSION, AI_MAX_ATTEMPTS, AI_PER_TICK * 3)

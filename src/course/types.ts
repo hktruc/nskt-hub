@@ -46,7 +46,7 @@ export type CourseConfig = {
     halfLifeWeeks: number;
     greenFrom: number;
     yellowFrom: number;
-    daily: { mandatory: number; encouragedVideo: number; encouragedDeepText: number };
+    daily: { mandatory: number; encouragedVideo: number; encouragedDeepText: number; requiredEssayDeep: number };
     weekly: { perVideo: number; mandatory: number; idea: number };
     lateVideo: number;
     lateTextFactor: number;

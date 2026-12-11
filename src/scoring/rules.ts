@@ -6,9 +6,10 @@ import type { AssignmentSpec, QuestionSpec } from "./spec";
 // khi AI chưa chấm, dùng quy tắc tạm theo độ dài và đánh dấu "tạm".
 
 /** Việc AI cần đánh giá cho một câu. */
-export type AiTask = "sau-sac" | "dat-yeu-cau" | "gop-y";
+export type AiTask = "sau-sac" | "dat-yeu-cau" | "gop-y" | "ngay-bat-buoc";
 
-export type AiVerdict = { index: number; ok: boolean; nonsense: boolean; note?: string };
+/** `deep`: chỉ dùng cho câu tự luận bắt buộc của bài ngày: AI thấy câu trả lời sâu sắc (điểm cộng). */
+export type AiVerdict = { index: number; ok: boolean; nonsense: boolean; note?: string; deep?: boolean };
 
 export type QuestionScore = {
   index: number;
@@ -35,9 +36,10 @@ export type SubmissionScore = {
 
 const URL_RE = /https?:\/\/\S+/gi;
 
-/** Phần chữ của câu trả lời, đã bỏ link. */
+/** Phần chữ của câu trả lời, đã bỏ link. "(Chưa trả lời)" là chữ dh3g tự điền khi để trống, coi như không có chữ. */
 export function textOf(answer: string | null): string {
-  return (answer ?? "").replace(URL_RE, " ").replace(/\s+/g, " ").trim();
+  const t = (answer ?? "").replace(URL_RE, " ").replace(/\s+/g, " ").trim();
+  return /^\(\s*chưa trả lời\s*\)$/i.test(t) ? "" : t;
 }
 
 /** Nhận biết câu trả lời đối phó bằng quy tắc: quá ngắn, không có chữ, ký tự lặp, gõ đại. */
@@ -56,6 +58,7 @@ export function looksNonsense(text: string): string | null {
 function tempOk(task: AiTask, text: string): boolean {
   if (looksNonsense(text)) return false;
   if (task === "sau-sac") return text.length >= 80;
+  if (task === "ngay-bat-buoc") return text.length >= 10;
   if (task === "dat-yeu-cau") return text.length >= 30;
   return text.length >= 10;
 }
@@ -73,6 +76,7 @@ export function aiTasks(spec: AssignmentSpec, answers: Answer[]): { index: numbe
     if (!text) continue;
     const media = findMedia(a?.answer);
     if (q.kind === "khuyen-khich" && !media.some((m) => isVideo(m.kind))) out.push({ index: q.index, task: "sau-sac", question: q.question, answer: a!.answer! });
+    if (q.kind === "bat-buoc" && spec.type === "NORMAL" && q.essay) out.push({ index: q.index, task: "ngay-bat-buoc", question: q.question, answer: a!.answer! });
     if (q.kind === "bat-buoc" && spec.type === "WEEK" && !(q.wantsImage && media.length > 0))
       out.push({ index: q.index, task: "dat-yeu-cau", question: q.question, answer: a!.answer! });
     if (q.kind === "gop-y") out.push({ index: q.index, task: "gop-y", question: q.question, answer: a!.answer! });
@@ -110,20 +114,28 @@ export function scoreSubmission(input: {
     const media = findMedia(a.answer);
     const videos = media.filter((m) => isVideo(m.kind)).length;
     const text = textOf(a.answer);
-    const judge = (task: AiTask): { ok: boolean; source: QuestionScore["source"]; note?: string } => {
+    const judge = (task: AiTask): { ok: boolean; deep: boolean; source: QuestionScore["source"]; note?: string } => {
       const v = ai.get(q.index);
       if (v) {
         if (v.nonsense) flags.push({ index: q.index, reason: v.note || "AI: trả lời đối phó" });
-        return { ok: v.ok && !v.nonsense, source: "ai", note: v.note };
+        const ok = v.ok && !v.nonsense;
+        return { ok, deep: ok && v.deep === true, source: "ai", note: v.note };
       }
       provisional = true;
-      return { ok: tempOk(task, text), source: "tam" };
+      return { ok: tempOk(task, text), deep: tempOk("sau-sac", text), source: "tam" };
     };
-    const rule = q.kind !== "bat-buoc" || spec.type === "WEEK" ? looksNonsense(text) : null;
+    const rule = q.kind !== "bat-buoc" || spec.type === "WEEK" || q.essay ? looksNonsense(text) : null;
     // Cảnh báo theo quy tắc chỉ khi AI chưa xét câu này (AI xét rồi thì theo AI).
     if (rule && !ai.has(q.index) && videos === 0 && !(q.wantsImage && media.length > 0)) flags.push({ index: q.index, reason: rule });
 
-    if (q.kind === "bat-buoc" && spec.type === "NORMAL") {
+    if (q.kind === "bat-buoc" && spec.type === "NORMAL" && q.essay) {
+      // Câu tự luận bắt buộc (dấu *): nghiêm túc được điểm câu; sâu sắc, có đúc kết và lợi ích (chánh kiến) được thêm điểm cộng.
+      const bonus = SCORING.daily.requiredEssayDeep;
+      if (text) {
+        const j = judge("ngay-bat-buoc");
+        detail.push({ ...base, earned: j.ok ? textPts(q.max - bonus + (j.deep ? bonus : 0)) : 0, source: j.source, note: j.note });
+      } else detail.push({ ...base, earned: media.length ? textPts(q.max - bonus) : 0 });
+    } else if (q.kind === "bat-buoc" && spec.type === "NORMAL") {
       detail.push({ ...base, earned: text || media.length ? textPts(q.max) : 0 });
     } else if (q.kind === "khuyen-khich") {
       if (videos > 0) {
