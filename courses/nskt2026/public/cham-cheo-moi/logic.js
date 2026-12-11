@@ -211,7 +211,7 @@ export function pendingOf(records, from = 0) {
 }
 
 /**
- * Nội dung hướng dẫn chiếu khi hôm nay chưa có lượt chấm (theo slide "Tranh biện nhóm" của BTC, bản cập nhật 04/12).
+ * Nội dung hướng dẫn chiếu khi hôm nay chưa có lượt chấm (theo slide "Tranh biện nhóm" của BTC, bản cập nhật 11/12: dòng "Trả lời" thêm "có Chánh Kiến").
  * Chuỗi HTML tin cậy, viết cố định ở đây; <em> là phần nhấn mạnh (chữ đỏ).
  */
 export const GUIDE_HTML =
@@ -226,7 +226,7 @@ export const GUIDE_HTML =
   '<li><b>Keep-time:</b> <mark>20p/lượt</mark></li>' +
   '<li><b>Trình bày:</b> mỗi cá nhân đều trình bày, <em>10p/lượt</em> (đúng giờ, đủ ý)</li>' +
   '<li><b>Đặt câu hỏi:</b> mỗi cá nhân đều hỏi ít nhất 1 câu</li>' +
-  '<li><b>Trả lời:</b> <em>10p/lượt</em> (trả lời 3 câu hỏi, mỗi câu ~ 3p) và chuyển lượt trình bày tiếp theo; trả lời <em>ngắn gọn, trọng tâm</em></li>' +
+  '<li><b>Trả lời:</b> <em>10p/lượt</em> (trả lời 3 câu hỏi, mỗi câu ~ 3p) và chuyển lượt trình bày tiếp theo; trả lời <em>ngắn gọn, trọng tâm, có Chánh Kiến</em></li>' +
   '<li><b>Vi phạm:</b> 1 cá nhân chưa trình bày hoặc chưa hỏi → nhóm nhỏ <em>gieo hạt 50k/lỗi</em> ngay tại lớp</li>' +
   '</ul>' +
   '<p><b class="g-h">CHẤM ĐIỂM:</b> <em>Xong 1 lượt trình bày</em>, tất cả thành viên <em>chấm chéo</em> cho người trình bày: <em>5p/lượt</em></p>' +
