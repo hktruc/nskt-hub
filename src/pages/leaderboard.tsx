@@ -224,8 +224,9 @@ export function LeaderboardPage(props: {
             <strong>vắng hoặc học qua Zoom 0đ</strong>.
           </li>
           <li>
-            <strong>Bài ngày:</strong> câu bắt buộc {SCORING.daily.mandatory}đ · câu khuyến khích có video{" "}
-            {SCORING.daily.encouragedVideo}đ, viết đúc kết sâu sắc {SCORING.daily.encouragedDeepText}đ.
+            <strong>Bài ngày:</strong> câu bắt buộc (dấu *) {SCORING.daily.mandatory}đ, viết sâu sắc, có đúc kết thêm{" "}
+            {SCORING.daily.requiredEssayDeep}đ · câu khuyến khích có video {SCORING.daily.encouragedVideo}đ, viết đúc kết sâu sắc{" "}
+            {SCORING.daily.encouragedDeepText}đ.
           </li>
           <li>
             <strong>Bài tuần:</strong> mỗi video {SCORING.weekly.perVideo}đ · câu bắt buộc {SCORING.weekly.mandatory}đ · góp ý BTC{" "}

@@ -88,6 +88,48 @@ describe("chấm một bài nộp", () => {
     expect([byAi.earned, byAi.provisional]).toEqual([3, false]);
   });
 
+  it("bài ngày mới: câu tự luận bắt buộc (dấu *) nghiêm túc 1 điểm, sâu sắc thêm 1 điểm; câu trắc nghiệm vẫn 1 điểm", () => {
+    const Q = [
+      "01 việc tốt NHỎ hôm nay bạn làm là gì?",
+      "Chọn 01 sự việc giao tiếp, chia sẻ trải nghiệm thực tập",
+      "Chọn 01 lời hứa trong 05 lời hứa từ tâm",
+      "BTVN/ngày (khuyến khích) (X3) Điều gì cản trở bạn?",
+    ];
+    const types = ["Tự luận", "Tự luận", "Trắc nghiệm", "Tự luận"];
+    const spec = buildDailySpec(Q, types);
+    expect(spec.questions.map((q) => [q.kind, q.max, q.essay ?? false])).toEqual([
+      ["bat-buoc", 2, true], ["bat-buoc", 2, true], ["bat-buoc", 1, false], ["khuyen-khich", 3, false],
+    ]);
+    expect(specMax(spec)).toBe(8);
+    // bài cũ (cả ba câu đầu là trắc nghiệm) không đổi: vẫn tối đa 6
+    expect(specMax(buildDailySpec(DAILY_Q, ["Trắc nghiệm", "Trắc nghiệm", "Trắc nghiệm", "Tự luận"]))).toBe(6);
+
+    const mk = (...a: string[]) => a.map((answer, i) => ({ question: Q[i]!, type: types[i]!, answer }));
+    const answers = mk("Hôm nay em nhường chỗ cho cụ già trên xe buýt", "Em vui vì được khen", "Lời hứa số 2", "(Chưa trả lời)");
+    // AI chỉ gửi cho hai câu tự luận bắt buộc (câu "(Chưa trả lời)" của dh3g không phải câu trả lời)
+    expect(aiTasks(spec, answers).map((t) => [t.index, t.task])).toEqual([[0, "ngay-bat-buoc"], [1, "ngay-bat-buoc"]]);
+    const byAi = scoreSubmission({
+      spec, answers, status: "DONE", submittedAt: null, dueAt: DUE,
+      ai: [{ index: 0, ok: true, nonsense: false, deep: true }, { index: 1, ok: true, nonsense: false, deep: false }],
+    });
+    expect([byAi.earned, byAi.max, byAi.provisional]).toEqual([2 + 1 + 1, 8, false]);
+    // đối phó: 0 điểm và bị ghim cảnh báo; AI nói deep nhưng không ok thì không có điểm cộng
+    const bad = scoreSubmission({
+      spec, answers, status: "DONE", submittedAt: null, dueAt: DUE,
+      ai: [{ index: 0, ok: false, nonsense: true, deep: true, note: "gõ đại" }, { index: 1, ok: true, nonsense: false }],
+    });
+    expect([bad.earned, bad.flags.map((f) => f.index)]).toEqual([1 + 1, [0]]);
+    // chưa có AI: tạm theo độ dài (≥10 chữ là nghiêm túc, ≥80 là sâu sắc), đánh dấu tạm
+    const tam = scoreSubmission({ spec, answers, status: "DONE", submittedAt: null, dueAt: DUE });
+    expect([tam.earned, tam.provisional]).toEqual([1 + 1 + 1, true]);
+    // nộp trễ: câu chữ được một nửa, kể cả điểm cộng
+    const late = scoreSubmission({
+      spec, answers, status: "OVERDUE", submittedAt: null, dueAt: DUE,
+      ai: [{ index: 0, ok: true, nonsense: false, deep: true }, { index: 1, ok: true, nonsense: false }],
+    });
+    expect(late.earned).toBe((2 + 1 + 1) / 2);
+  });
+
   it("chưa nộp: 0 trên tối đa", () => {
     const s = scoreSubmission({ spec: daily, answers: [], status: "NOT_SUBMITTED", submittedAt: null, dueAt: DUE });
     expect([s.earned, s.max]).toEqual([0, 6]);

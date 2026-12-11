@@ -30,7 +30,8 @@ export const COURSE: CourseConfig = {
     halfLifeWeeks: 3,
     greenFrom: 80,
     yellowFrom: 50,
-    daily: { mandatory: 1, encouragedVideo: 3, encouragedDeepText: 1 },
+    // requiredEssayDeep: câu tự luận bắt buộc (dấu *) làm nghiêm túc được `mandatory`, AI thấy sâu sắc được thêm bấy nhiêu (chủ dự án chốt 11/12).
+    daily: { mandatory: 1, encouragedVideo: 3, encouragedDeepText: 1, requiredEssayDeep: 1 },
     weekly: { perVideo: 10, mandatory: 3, idea: 1 },
     lateVideo: 2,
     lateTextFactor: 0.5,
