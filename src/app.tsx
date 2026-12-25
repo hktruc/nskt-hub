@@ -8,7 +8,9 @@ import { FaqError, deletePost, listPosts, loadFaqView, requestRun, savePost } fr
 import { teamCodes } from "./domain/teams";
 import { PUBLIC_VIEWER } from "./pages/discipline";
 import { STAGE_HOME, STAGE_ROUTES, forwardToStage } from "./chamcheo/proxy";
-import { buildDay, loadSource } from "./chamcheo/live";
+import { buildDay, lastPhase1Day, loadSource, phaseOf } from "./chamcheo/live";
+import { parseTimerInput, readTimer, writeTimer } from "./chamcheo/timer";
+import { StageTimerPage } from "./pages/stage-timer";
 import { loadFund } from "./fund/read";
 import { FundMessagePage, FundPage } from "./pages/fund";
 import { DisciplineHomePage, ExemptionsPage, HomeworkPage, LearnerPage, MembersPage, TeamPage, TeamsPage, ZoomPage, sessionName, type Viewer } from "./pages/discipline";
@@ -205,7 +207,8 @@ if (featureOn("chamCheo")) {
   });
 }
 
-// ---- Màn hình chấm chéo bản mới: giao diện là tệp tĩnh ở /cham-cheo-moi/; đây là phần dữ liệu (chỉ đọc, ai xem cũng được như trang cũ) ----
+// ---- Màn hình chấm chéo bản mới: giao diện là tệp tĩnh ở /cham-cheo-moi/; đây là phần dữ liệu (chỉ đọc, ai xem cũng được như trang cũ).
+// Riêng đồng hồ hẹn giờ: ai cũng đọc được, chỉ admin đặt được. ----
 if (featureOn("chamCheo")) {
   const stageUser = async (c: Context<AppEnv>) => {
     try {
@@ -224,14 +227,43 @@ if (featureOn("chamCheo")) {
   app.get("/cham-cheo-moi/api/phien", async (c) => {
     noStore(c);
     const u = await stageUser(c);
-    return c.json(u ? { vaiTro: "btc", ten: u.name } : { vaiTro: "khach" });
+    const chang2Tu = COURSE.chamCheo?.stage2Day;
+    return c.json(u ? { vaiTro: "btc", ten: u.name, admin: u.role === "admin", chang2Tu } : { vaiTro: "khach", chang2Tu });
+  });
+  const timerJson = (endMs: number | null, now: Date) => ({ ketThuc: endMs, bayGio: now.getTime() });
+  app.get("/cham-cheo-moi/api/hen-gio", async (c) => {
+    noStore(c);
+    const now = new Date();
+    return c.json(timerJson(await readTimer(c.env.DB, now), now));
+  });
+  app.post("/cham-cheo-moi/api/hen-gio", async (c) => {
+    noStore(c);
+    if (!sameOrigin(c)) return c.json({ loi: "Yêu cầu không hợp lệ." }, 403);
+    const u = await stageUser(c);
+    if (u?.role !== "admin") return c.json({ loi: "Chỉ admin được đặt giờ." }, 403);
+    const body = (await c.req.json().catch(() => null)) as { gio?: unknown; dung?: unknown } | null;
+    const now = new Date();
+    const r = body?.dung === true ? { endMs: null } : parseTimerInput(body?.gio, now);
+    if ("error" in r) return c.json({ loi: r.error }, 400);
+    await writeTimer(c.env.DB, r.endMs, userLabel(u), now);
+    return c.json(timerJson(r.endMs, now));
+  });
+  app.get("/cham-cheo-moi/api/chang-1", async (c) => {
+    noStore(c);
+    try {
+      const src = await loadSource(c.env, new Date(), fetch, 1);
+      if (src.status === "chua-cau-hinh") return c.json({ loi: "Chưa cấu hình nguồn chấm chéo." }, 503);
+      return c.json({ ngay: lastPhase1Day(src.value.log) });
+    } catch (e) {
+      return c.json({ loi: e instanceof SheetsError ? e.message : "Không đọc được dữ liệu chấm chéo." }, 502);
+    }
   });
   app.get("/cham-cheo-moi/api/ket-qua", async (c) => {
     noStore(c);
     const day = c.req.query("ngay") ?? "";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) return c.json({ loi: "Ngày không hợp lệ." }, 400);
     try {
-      const src = await loadSource(c.env, new Date());
+      const src = await loadSource(c.env, new Date(), fetch, phaseOf(day));
       if (src.status === "chua-cau-hinh") return c.json({ loi: "Chưa cấu hình nguồn chấm chéo." }, 503);
       return c.json(buildDay(src.value, day, (await stageUser(c)) !== null));
     } catch (e) {
@@ -474,6 +506,22 @@ const ADMIN_NOTICES: Record<string, string> = {
 };
 
 app.get("/quan-tri", (c) => adminPage(c, { notice: ADMIN_NOTICES[c.req.query("tb") ?? ""] }));
+
+// Admin đặt đồng hồ màn hình chấm chéo từ xa (dùng được cả khi vào bằng Cloudflare Access).
+if (featureOn("chamCheo")) {
+  app.get("/quan-tri/hen-gio", async (c) => {
+    const now = new Date();
+    return c.html(<StageTimerPage endMs={await readTimer(c.env.DB, now)} now={now} />);
+  });
+  app.post("/quan-tri/hen-gio", async (c) => {
+    const f = await c.req.formData();
+    const now = new Date();
+    const r = f.get("dung") ? { endMs: null } : parseTimerInput(f.get("gio"), now);
+    if ("error" in r) return c.html(<StageTimerPage endMs={await readTimer(c.env.DB, now)} now={now} error={r.error} />, 400);
+    await writeTimer(c.env.DB, r.endMs, c.get("email"), now);
+    return c.redirect("/quan-tri/hen-gio", 303);
+  });
+}
 
 app.post("/quan-tri/tao", async (c) => {
   const f = await c.req.formData();

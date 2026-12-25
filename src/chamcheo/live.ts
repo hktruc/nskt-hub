@@ -1,4 +1,5 @@
-// Màn hình chấm chéo bản mới (/cham-cheo-moi): đọc bảng tính "NSKT2026 - CHẤM CHÉO BÀI TẬP" (trang CHAM_CHEO_LOG)
+// Màn hình chấm chéo bản mới (/cham-cheo-moi): đọc bảng tính "NSKT2026 - CHẤM CHÉO BÀI TẬP"
+// (chặng 1: trang CHAM_CHEO_LOG, 4 tiêu chí + tóm tắt; chặng 2 từ 25/12/2026: trang CHAM_CHEO_LOG_C2, 6 tiêu chí)
 // và danh sách đội từ trang CHECK_IN, rồi trả cho màn hình. CHỈ ĐỌC: không ghi gì vào D1 hay vào bảng tính.
 // Cách đọc dựa trên bản bàn giao của màn hình cũ (cột, khoá nhận dạng, kiểm tra đầu bảng).
 
@@ -7,9 +8,15 @@ import { COURSE } from "../course";
 import type { Env } from "../env";
 import { accessToken, parseServiceAccount, readRange, SheetsError } from "../google/sheets";
 
-export const LOG_RANGE = "CHAM_CHEO_LOG!A1:Z10000";
 const HEADERS = ["Thời gian gửi", "Cập nhật lúc", "Số lần sửa", "Mã đợt", "Tên đợt", "Thôn", "Mã người chấm", "Người chấm", "Mã người được chấm", "Người được chấm"];
-const CRITERIA = ["Sơ đồ", "Thuyết phục", "Phản biện", "Đặt câu hỏi"];
+export type Phase = 1 | 2;
+/** Vị trí cột của từng chặng (đếm từ 0). 10 cột đầu giống nhau; mỗi tiêu chí gồm cột điểm rồi cột nhận xét. */
+const LAYOUT: Record<Phase, { range: string; summary: number | null; criteria: string[]; first: number; avg: number; key: number }> = {
+  1: { range: "CHAM_CHEO_LOG!A1:Z10000", summary: 10, criteria: ["Sơ đồ", "Thuyết phục", "Phản biện", "Đặt câu hỏi"], first: 11, avg: 19, key: 24 },
+  2: { range: "CHAM_CHEO_LOG_C2!A1:AC10000", summary: null, criteria: ["Khung tư duy", "Nguyên lý", "Sơ đồ hoá", "Trình bày", "Phản biện", "Đặt câu hỏi"], first: 10, avg: 22, key: 27 },
+};
+/** Ngày học thuộc chặng nào (hồ sơ khóa). */
+export const phaseOf = (day: string): Phase => (COURSE.chamCheo && day >= COURSE.chamCheo.stage2Day ? 2 : 1);
 const TEAM_RE = /^T(0[1-9]|1[0-2])(?=\d)/;
 const nfc = (s: unknown) => String(s ?? "").normalize("NFC").trim();
 
@@ -44,9 +51,12 @@ export function roundDay(round: string): string {
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === day ? day : "";
 }
 
-export function parseLog(rows: string[][]): ParsedLog {
+export function parseLog(rows: string[][], phase: Phase = 1): ParsedLog {
+  const L = LAYOUT[phase];
   const header = rows[0] ?? [];
-  if (HEADERS.some((h, i) => nfc(header[i]) !== h) || nfc(header[24]) !== "Khoá") {
+  if (HEADERS.some((h, i) => nfc(header[i]) !== h) || nfc(header[L.key]) !== "Khoá" ||
+    // Chặng 2: kiểm cả tên 6 tiêu chí, để không ghép nhầm câu trả lời với tiêu chí khác.
+    (phase === 2 && (L.criteria.some((ten, i) => nfc(header[L.first + i * 2]) !== `${ten} (★)`) || nfc(header[L.avg]) !== "Điểm TB"))) {
     throw new SheetsError("Bảng chấm chéo đã đổi cột đầu bảng nên màn hình tạm dừng đọc để khỏi hiện sai. Hãy báo người phụ trách.");
   }
   const drop = new Map<string, number>();
@@ -65,16 +75,16 @@ export function parseLog(rows: string[][]): ParsedLog {
     if (!fromTeam || !toTeam) { bad("Mã đội không hợp lệ (ví dụ dòng thử của BTC)"); continue; }
     const round = nfc(r[3]);
     const gui = nfc(r[1]) || nfc(r[0]);
-    const khoa = nfc(r[24]) || `${round}|${fromId}|${toId}`;
+    const khoa = nfc(r[L.key]) || `${round}|${fromId}|${toId}`;
     const rec: StageRecord = {
       khoa,
       gui,
       ngay: roundDay(round) || dayOfTime(gui) || dayOfTime(nfc(r[0])),
       nguoiCham: { id: fromId, ten: fromName, doi: fromTeam },
       nguoiNhan: { id: toId, ten: toName, doi: toTeam },
-      tomTat: nfc(r[10]),
-      tieuChi: CRITERIA.map((ten, i) => ({ ten, diem: nfc(r[11 + i * 2]), nhanXet: nfc(r[12 + i * 2]) })),
-      diemTB: nfc(r[19]),
+      tomTat: L.summary === null ? "" : nfc(r[L.summary]),
+      tieuChi: L.criteria.map((ten, i) => ({ ten, diem: nfc(r[L.first + i * 2]), nhanXet: nfc(r[L.first + 1 + i * 2]) })),
+      diemTB: nfc(r[L.avg]),
     };
     if (byKey.has(khoa)) merged++;
     byKey.set(khoa, rec); // cùng khoá: lấy bản mới nhất
@@ -115,9 +125,11 @@ export type StageSource = { log: string[][]; checkIn: string[][] | null };
 
 /** Câu trả lời cho màn hình. `nguon` (kiểm nguồn) và `vang` chỉ dành cho BTC. */
 export function buildDay(source: StageSource, day: string, btc: boolean) {
-  const parsed = parseLog(source.log);
+  const phase = phaseOf(day);
+  const parsed = parseLog(source.log, phase);
   const luot = parsed.records.filter((r) => r.ngay === day).map(({ ngay: _ngay, ...r }) => r);
   return {
+    chang: phase,
     buoi: sessionOf(day),
     doi: buildRoster(source.checkIn, day, btc),
     luot,
@@ -127,34 +139,42 @@ export function buildDay(source: StageSource, day: string, btc: boolean) {
   };
 }
 
+/** Ngày gần nhất của chặng 1 có lượt chấm (để nút "Chấm chéo chặng 1" mở đúng buổi cuối). */
+export function lastPhase1Day(log: string[][]): string | null {
+  return parseLog(log, 1).records.map((r) => r.ngay).filter((d) => d && phaseOf(d) === 1).sort().at(-1) ?? null;
+}
+
 // ---- Đọc nguồn, có đệm ngắn để nhiều máy cùng hỏi (mỗi 10 giây) không làm quá tải Google ----
 const TTL_MS = 8000;
-let cache: { at: number; value: StageSource } | null = null;
-let inflight: Promise<StageSource> | null = null;
+const cache = new Map<Phase, { at: number; value: StageSource }>();
+const inflight = new Map<Phase, Promise<StageSource>>();
 let token: { value: string; until: number } | null = null;
 
 export type SourceResult = { status: "chua-cau-hinh" } | { status: "ok"; value: StageSource };
 
-export async function loadSource(env: Env, now: Date, fetchImpl: typeof fetch = fetch): Promise<SourceResult> {
+export async function loadSource(env: Env, now: Date, fetchImpl: typeof fetch = fetch, phase: Phase = 1): Promise<SourceResult> {
   const sa = parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT_JSON);
   if (!sa || !env.SHEET_CHAMCHEO_ID) return { status: "chua-cau-hinh" };
-  if (cache && now.getTime() - cache.at < TTL_MS && now.getTime() >= cache.at) return { status: "ok", value: cache.value };
-  if (!inflight) {
-    inflight = (async () => {
+  const hit = cache.get(phase);
+  if (hit && now.getTime() - hit.at < TTL_MS && now.getTime() >= hit.at) return { status: "ok", value: hit.value };
+  let job = inflight.get(phase);
+  if (!job) {
+    job = (async () => {
       if (!token || token.until <= now.getTime()) token = { value: await accessToken(sa, now, fetchImpl), until: now.getTime() + 50 * 60_000 };
       const t = token.value;
       const [log, checkIn] = await Promise.all([
-        readRange(t, env.SHEET_CHAMCHEO_ID!, LOG_RANGE, fetchImpl),
+        readRange(t, env.SHEET_CHAMCHEO_ID!, LAYOUT[phase].range, fetchImpl),
         // Danh sách đội lấy từ file điểm danh; không đọc được thì màn hình vẫn chạy, chỉ thiếu danh sách đội.
         env.SHEET_ATTENDANCE_ID ? readRange(t, env.SHEET_ATTENDANCE_ID, CHECKIN_RANGE, fetchImpl).catch(() => null) : Promise.resolve(null),
       ]);
       const value = { log, checkIn };
-      cache = { at: now.getTime(), value };
+      cache.set(phase, { at: now.getTime(), value });
       return value;
-    })().catch((e) => { token = null; throw e; }).finally(() => { inflight = null; });
+    })().catch((e) => { token = null; throw e; }).finally(() => { inflight.delete(phase); });
+    inflight.set(phase, job);
   }
-  return { status: "ok", value: await inflight };
+  return { status: "ok", value: await job };
 }
 
 /** Dùng trong kiểm thử: xoá đệm giữa các lần thử. */
-export function resetSourceCache() { cache = null; inflight = null; token = null; }
+export function resetSourceCache() { cache.clear(); inflight.clear(); token = null; }

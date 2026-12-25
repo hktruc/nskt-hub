@@ -70,6 +70,7 @@ describe("màn hình chấm chéo: xử lý thuần", () => {
     expect(L.readMs(0)).toBe(5000);
     expect(L.readMs(300)).toBe(3500 + 300 * 28);
     expect(L.readMs(5000)).toBe(24000);
+    expect(L.readMs(5000, 1, L.READ_MAX_ALL)).toBe(50000);
     expect(L.readMs(300, 0.35)).toBeCloseTo((3500 + 300 * 28) * 0.35);
   });
 
@@ -97,17 +98,6 @@ describe("màn hình chấm chéo: xử lý thuần", () => {
 
 describe("đặt giờ đếm ngược của người trình chiếu", () => {
   const at = (hh: number, mm: number, ss = 0) => new Date(Date.UTC(2026, 11, 4, hh - 7, mm, ss));
-  it("hiểu số phút và giờ kết thúc", () => {
-    const now = at(19, 44, 15);
-    for (const t of ["10", "10p", "10 phút", " 10 Phút "]) expect(L.parseTimerInput(t, now)).toEqual({ endMs: Math.floor(now.getTime() / 1000) * 1000 + 600000, kind: "phut" });
-    for (const t of ["20:30", "20h30", "20H30"]) expect(L.parseTimerInput(t, now)).toEqual({ endMs: at(20, 30, 0).getTime(), kind: "gio" });
-    expect(L.parseTimerInput("21h", now)).toEqual({ endMs: at(21, 0, 0).getTime(), kind: "gio" });
-  });
-  it("báo lỗi dễ hiểu khi gõ sai hoặc giờ đã qua", () => {
-    const now = at(19, 44, 15);
-    for (const t of ["", "abc", "0", "601", "25:00", "20:75", "19:44", "19:00"]) expect(L.parseTimerInput(t, now).error).toBeTruthy();
-    expect(L.parseTimerInput("19:00", now).error).toContain("đã qua");
-  });
   it("chuông ngắn đúng một lần khi còn 5 phút, chuông dài đúng một lần khi hết giờ", () => {
     const start = at(20, 0, 0).getTime();
     let t = L.newTimer(start + 10 * 60000, start);
@@ -125,6 +115,14 @@ describe("đặt giờ đếm ngược của người trình chiếu", () => {
     let t = L.newTimer(start + 3 * 60000, start);
     expect(L.timerStep(t, start + 1000).ring).toBeNull();
     expect(L.timerStep(t, start + 180_000).ring).toBe("end");
+  });
+  it("mở trang sau khi đã hết giờ thì không phát chuông", () => {
+    const start = at(20, 0, 0).getTime();
+    expect(L.timerStep(L.newTimer(start - 5000, start), start).ring).toBeNull();
+  });
+  it("màn hình chờ có đủ nội dung slide chặng 2", () => {
+    const text = L.GUIDE_HTML.replace(/<[^>]+>/g, "");
+    for (const t of ["3 người", "25p/lượt", "Quan sát để thấy", "10p/lượt", "đặt tối thiểu 1 câu hỏi", "5p/câu", "khung mới (quét QRcode, 5p/lượt)"]) expect(text).toContain(t);
   });
 });
 

@@ -99,7 +99,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, .team-chip:focu
 .cd-form input { flex: 1 1 90px; min-width: 0; border: 2px solid var(--edge); border-radius: 8px; padding: 4px 8px; font: inherit; font-weight: 700; }
 .cd-msg { color: #b00010; font-size: 12px; min-height: 0; text-align: center; }
 .cd-msg:empty { display: none; }
-.g-qr .cd-tools { font-size: .5em; }
+.g-qr .cd-tools, .g-qr .cd-msg { font-size: .5em; }
 body.quiet .cd-tools:not(:focus-within) { opacity: 0; transition: opacity .4s; }
 body.quiet .cd-wrap:hover .cd-tools { opacity: 1; }
 /* Đồng hồ do người trình chiếu đặt: còn 5 phút nhấp nháy nhắc, hết giờ nháy mạnh */
@@ -139,8 +139,10 @@ body[data-guide="1"] .guide-panel { display: block; }
 .guide p, .guide ul { margin: 0 0 .45em; }
 .guide ul { padding-left: 1.2em; }
 .guide li { margin-bottom: .25em; }
-.guide h2 { margin: 0; font-size: 1.9em; line-height: 1.1; letter-spacing: 0; }
-.guide .g-sub { display: inline-block; background: #ffd23f; padding: 2px 10px; margin: .3em 0 .6em; font-weight: 800; }
+.guide h2 { margin: 0; color: #b50000; font-size: 1.9em; line-height: 1.1; letter-spacing: 0; }
+.guide .g-sub { color: #0b1650; margin: .3em 0 .7em; font-weight: 500; }
+.guide .g-in { padding-left: .8em; }
+.guide i { font-weight: 500; font-size: .85em; }
 .guide .g-h { text-decoration: underline; font-weight: 800; }
 .guide em { color: #d71920; font-style: normal; font-weight: 800; }
 .guide mark { background: #ffd23f; padding: 0 4px; font-weight: 800; }
@@ -189,6 +191,19 @@ body[data-fx="tat"] .water { display: none; }
 .field + .field::before { content: "  —  "; color: #8aa19c; font-weight: 400; }
 .review footer { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; padding-top: 8px; }
 
+/* Chặng 2: 6 câu trả lời trên một màn hình, lưới 2 cột x 3 hàng; phần tên người gọn lại để nhường chỗ */
+body[data-chang="2"] .chang1-only { display: none; }
+body[data-chang="2"] .comment { display: grid; grid-template-rows: auto auto minmax(0, 1fr); padding: 10px 14px; }
+body[data-chang="2"] #commentBody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); gap: 8px 10px; min-height: 0; overflow: hidden; padding: 6px 0 0; line-height: 1.32; white-space: normal; }
+body[data-chang="2"] .review { padding: 12px 16px; }
+body[data-chang="2"] .pair { padding: 4px 16px 8px; }
+body[data-chang="2"] .pair strong { font-size: clamp(22px, 2vw, 40px); margin: 0; }
+body[data-chang="2"] .comment-head span { color: #b86f00; font-weight: 900; }
+.six { min-width: 0; padding: .3em .55em .35em; border-left: 5px solid var(--teal); background: #f3f9f7; border-radius: 0 10px 10px 0; }
+.six .fhead { flex-wrap: nowrap; }
+.six .fhead b { color: var(--teal); font-size: .8em; }
+.six .ftext.none { color: var(--muted); font-weight: 400; font-style: italic; }
+
 /* Thanh điều khiển */
 .controls { display: flex; justify-content: center; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
 
@@ -229,6 +244,9 @@ dialog::backdrop { background: #0b1f2a88; }
 .detail-columns li span { font-size: 12px; color: var(--secondary); margin-top: 2px; }
 .detail-columns .empty { list-style: none; color: var(--muted); }
 
+/* Laptop: nút Toàn màn hình không bị nút Đăng nhập che */
+@media (max-width: 1400px) and (min-width: 761px) { .controls { justify-content: flex-start; } }
+
 /* Laptop nhỏ */
 @media (max-width: 1100px) {
   #stage { padding: 0 12px 8px; }
@@ -268,6 +286,7 @@ dialog::backdrop { background: #0b1f2a88; }
   .journey { display: none; }
   .pair strong { font-size: 22px; }
   #commentBody { font-size: calc(17px * var(--chu, 1)); }
+  body[data-chang="2"] #commentBody { grid-template-columns: 1fr; grid-template-rows: none; }
   .qr-big { width: min(60vw, 260px); }
   .guide-panel { overflow: auto; padding: 14px 16px; }
   .guide { grid-template-columns: 1fr; height: auto; }

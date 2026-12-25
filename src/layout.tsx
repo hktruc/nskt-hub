@@ -416,8 +416,9 @@ const MORE_NAV: NavItem[] = [
     : []),
   ...(featureOn("chamCheo")
     ? [
-        { href: "/cham-cheo", label: "Màn hình chấm chéo (chiếu lớp)", icon: "video" },
-        { href: "/cham-cheo-moi/", label: "Màn hình chấm chéo bản mới (thử)", icon: "video" },
+        { href: "/cham-cheo", label: "Màn hình chấm chéo bản cũ", icon: "video" },
+        { href: "/cham-cheo-moi/", label: "Màn hình chấm chéo (chiếu lớp)", icon: "video" },
+        { href: "/quan-tri/hen-gio", label: "Đồng hồ màn hình chấm chéo (admin)", icon: "video" },
       ]
     : []),
   ...(featureOn("gieoHat") ? [{ href: "/gieo-hat", label: "Quỹ gieo hạt (tiền kỷ luật)", icon: "chart" }] : []),
