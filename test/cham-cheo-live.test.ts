@@ -3,7 +3,7 @@ import app from "../src/app";
 import { buildDay, buildRoster, lastPhase1Day, loadSource, parseLog, participation, resetSourceCache, roundDay, sessionOf } from "../src/chamcheo/live";
 import { createTestDb } from "./helpers/d1";
 import { json, testEnv } from "./helpers/fixtures";
-import { parseTimerInput, readTimer, writeTimer } from "../src/chamcheo/timer";
+import { parseTimerInput, readSummary, readTimer, writeTimer } from "../src/chamcheo/timer";
 import { createUser } from "../src/users/accounts";
 
 // Dữ liệu GIẢ, cùng cấu trúc với trang CHAM_CHEO_LOG thật (theo bản bàn giao của màn hình cũ).
@@ -130,6 +130,18 @@ describe("đồng hồ hẹn giờ do admin đặt", () => {
     expect((await page(coach, { method: "POST", body: "gio=25" })).status).toBe(403);
     expect((await page(admin, { method: "POST", body: "gio=25" })).status).toBe(303);
     expect(await (await page(admin)).text()).toContain("Đang đếm ngược");
+    // Mở / đóng bảng tổng kết từ xa: chỉ admin; khách đọc được lệnh
+    const tongKet = async () => ((await (await app.request(U, {}, env)).json()) as { tongKet: number | null }).tongKet;
+    expect(await tongKet()).toBeNull();
+    expect((await page(coach, { method: "POST", body: "tongket=hien" })).status).toBe(403);
+    expect((await page("", { method: "POST", body: "tongket=hien" })).status).not.toBe(303);
+    expect(await tongKet()).toBeNull();
+    expect((await page(admin, { method: "POST", body: "tongket=hien" })).status).toBe(303);
+    expect(await tongKet()).toBeGreaterThan(Date.now() - 60_000);
+    expect(await readSummary(d1, new Date(Date.now() + 4 * 3_600_000))).toBeNull(); // buổi sau không tự mở lại
+    expect(await get()).not.toBeNull(); // không đụng tới đồng hồ
+    expect((await page(admin, { method: "POST", body: "tongket=an" })).status).toBe(303);
+    expect(await tongKet()).toBeNull();
     const phien = async (cookie: string) => (await app.request(`${O}/cham-cheo-moi/api/phien`, { headers: { Cookie: cookie } }, env)).json();
     expect(await phien(admin)).toMatchObject({ vaiTro: "btc", admin: true });
     expect(await phien(coach)).toMatchObject({ vaiTro: "btc", admin: false });
