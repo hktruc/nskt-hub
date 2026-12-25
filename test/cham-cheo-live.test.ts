@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "../src/app";
-import { buildDay, buildRoster, lastPhase1Day, loadSource, parseLog, resetSourceCache, roundDay, sessionOf } from "../src/chamcheo/live";
+import { buildDay, buildRoster, lastPhase1Day, loadSource, parseLog, participation, resetSourceCache, roundDay, sessionOf } from "../src/chamcheo/live";
 import { createTestDb } from "./helpers/d1";
 import { json, testEnv } from "./helpers/fixtures";
 import { parseTimerInput, readTimer, writeTimer } from "../src/chamcheo/timer";
@@ -43,6 +43,23 @@ const LOG2 = [
   ["25/12/2026 19:10:00", "25/12/2026 19:11:00", "1", "CC-20261225", "Buổi", "T01", "T0101", "Người Một", "T0405", "Người Năm",
     "5", "NX1", "4", "NX2", "3", "NX3", "5", "NX4", "4", "", "5", "NX6", "4.3", "MAY-BI-MAT", "TRINH-DUYET", "44", "K", "C2-1", "T04"],
 ];
+
+describe("số cá chép chưa chấm và chưa được chấm", () => {
+  const luot = (from: string, to: string) => ({ nguoiCham: { id: from, ten: "A", doi: "T01" }, nguoiNhan: { id: to, ten: "B", doi: "T04" } });
+  it("có điểm danh: tính trên người có mặt, cộng người có lượt chấm dù bị ghi vắng", () => {
+    expect(participation(CHECK_IN, "2026-11-20", [])).toEqual({ tong: 2, theoDiemDanh: true, chuaCham: 2, chuaDuocCham: 2 });
+    expect(participation(CHECK_IN, "2026-11-20", [luot("T0102", "T0405")])).toEqual({ tong: 3, theoDiemDanh: true, chuaCham: 2, chuaDuocCham: 2 });
+  });
+  it("chưa có điểm danh thì tính cả danh sách; không có danh sách thì không báo số", () => {
+    expect(participation(CHECK_IN, "2026-11-13", [luot("T0101", "T0405")])).toEqual({ tong: 4, theoDiemDanh: false, chuaCham: 3, chuaDuocCham: 3 });
+    expect(participation(null, "2026-11-20", [])).toBeNull();
+  });
+  it("khách nhận được con số nhưng không biết ai vắng", () => {
+    const d = buildDay({ log: LOG, checkIn: CHECK_IN }, "2026-11-20", false);
+    expect(Object.keys(d.thamGia!)).toEqual(["tong", "theoDiemDanh", "chuaCham", "chuaDuocCham"]);
+    expect(JSON.stringify(d)).not.toContain('"vang"');
+  });
+});
 
 describe("chặng 2 (từ 25/12/2026)", () => {
   it("đọc đủ 6 tiêu chí đúng thứ tự, không lộ mã thiết bị", () => {

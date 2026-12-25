@@ -202,3 +202,45 @@ export const GUIDE_HTML =
   '<p class="g-in">+ Hỏi: các thành viên còn lại lắng nghe &amp; lần lượt <em>đặt tối thiểu 1 câu hỏi theo các khung tư duy Chánh kiến</em> đã học (5p/câu) <i>(lắng nghe sâu, có Chánh kiến)</i></p>' +
   '<p>3. <em>Chấm điểm chéo</em> theo khung mới (quét QRcode, 5p/lượt)</p>' +
   '</div>';
+
+/** "4,25" hoặc "4.25" → 4.25; không phải số thì null. */
+const num = (s) => { const v = String(s ?? "").trim().replace(",", "."); return /^\d+(\.\d+)?$/.test(v) ? Number(v) : null; };
+
+/** Điểm trung bình của một lượt: lấy cột "Điểm TB"; cột đó trống thì tự tính từ các tiêu chí có điểm. */
+export function scoreOf(r) {
+  const tb = num(r.diemTB);
+  if (tb !== null) return tb;
+  const list = (r.tieuChi || []).map((c) => num(c.diem)).filter((n) => n !== null);
+  return list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
+}
+
+/**
+ * Tổng kết một buổi: xếp hạng người ĐƯỢC CHẤM theo trung bình các lượt nhận được (làm tròn 2 số lẻ).
+ * Bằng điểm thì ai được nhiều lượt chấm hơn xếp trên, rồi theo tên. `cuoi` không bao giờ trùng người với `dau`.
+ * `dauCung` / `cuoiCung`: số người cùng điểm với vị trí sát ngoài nhóm nhưng không đủ chỗ hiện.
+ */
+export function rankReceived(records, size = 3) {
+  const m = new Map();
+  for (const r of records) {
+    const d = scoreOf(r);
+    if (d === null) continue;
+    const p = m.get(r.nguoiNhan.id) || { ...r.nguoiNhan, luot: 0, tong: 0 };
+    p.luot++;
+    p.tong += d;
+    m.set(p.id, p);
+  }
+  const all = [...m.values()]
+    .map(({ tong, ...p }) => ({ ...p, diem: Math.round((tong / p.luot) * 100) / 100 }))
+    .sort((a, b) => b.diem - a.diem || b.luot - a.luot || a.ten.localeCompare(b.ten, "vi") || a.id.localeCompare(b.id))
+    .map((p, i) => ({ ...p, hang: i + 1 }));
+  const dau = all.slice(0, size);
+  const cuoi = all.slice(Math.max(size, all.length - size));
+  const rest = all.slice(size, Math.max(size, all.length - size));
+  return {
+    tong: all.length,
+    dau,
+    cuoi,
+    dauCung: dau.length ? [...rest, ...cuoi].filter((p) => p.diem === dau.at(-1).diem).length : 0,
+    cuoiCung: cuoi.length ? [...dau, ...rest].filter((p) => p.diem === cuoi[0].diem).length : 0,
+  };
+}

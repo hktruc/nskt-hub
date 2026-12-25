@@ -152,3 +152,24 @@ describe("đồng hồ đếm ngược đến giờ hết buổi", () => {
     expect(L.countdownText(at(19, 44, 15), "abc")).toBe("01:15:45");
   });
 });
+
+describe("tổng kết: xếp hạng người được chấm", () => {
+  const got = (id: string, diemTB: string, i: number, over = {}) => rec(`${id}-${i}`, "25/12/2026 19:10:00", "T01", "T02", { nguoiNhan: { id, ten: `N ${id}`, doi: "T02" }, diemTB, ...over });
+  it("trung bình các lượt nhận được (đọc cả dấu phẩy), bằng điểm thì nhiều lượt hơn xếp trên, chỉ gồm người được chấm", () => {
+    const k = L.rankReceived([got("a", "4,5", 1), got("a", "3.5", 2), got("b", "4", 1), got("c", "5", 1), got("d", "2", 1), got("e", "1,25", 1), got("f", "3", 1), got("g", "4", 1)]);
+    expect(k.dau.map((p: any) => [p.id, p.diem, p.luot, p.hang])).toEqual([["c", 5, 1, 1], ["a", 4, 2, 2], ["b", 4, 1, 3]]);
+    expect(k.cuoi.map((p: any) => p.id)).toEqual(["f", "d", "e"]);
+    expect([k.tong, k.dauCung, k.cuoiCung]).toEqual([7, 1, 0]);
+  });
+  it("ít người thì nhóm cuối không lặp lại người đã ở nhóm đầu", () => {
+    const four = ["a", "b", "c", "d"].map((x, i) => got(x, String(5 - i), 1));
+    expect(L.rankReceived(four).cuoi.map((p: any) => p.id)).toEqual(["d"]);
+    expect(L.rankReceived(four.slice(0, 2)).cuoi).toEqual([]);
+    expect(L.rankReceived([])).toEqual({ tong: 0, dau: [], cuoi: [], dauCung: 0, cuoiCung: 0 });
+  });
+  it("thiếu điểm trung bình thì tính từ tiêu chí; không có điểm nào thì không xếp hạng", () => {
+    const tc = (...d: string[]) => ({ tieuChi: d.map((diem) => ({ ten: "x", diem, nhanXet: "" })) });
+    expect(L.scoreOf(got("a", "", 1, tc("4", "5", "")))).toBe(4.5);
+    expect(L.rankReceived([got("a", "", 1, tc("", ""))]).tong).toBe(0);
+  });
+});

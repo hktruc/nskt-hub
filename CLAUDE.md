@@ -150,6 +150,7 @@ Chủ dự án chọn phương án A (18/11): xây lại màn hình chiếu ch�
 - Nút **"Chấm chéo chặng 1"** mở buổi cuối của chặng 1; mặc định luôn là màn hình hôm nay.
 - Màn hình chờ theo slide mới của BTC (nhóm 3 người, 25p/lượt), QR như cũ.
 - **Đồng hồ hẹn giờ: chỉ admin** đặt / dừng (thay quyết định cũ "người trình chiếu không cần đăng nhập"). Giờ lưu ở bảng D1 `stage_timer`, màn hình khách hỏi lại mỗi 3 giây. Đặt ngay trên màn hình khi đăng nhập admin bằng số điện thoại, hoặc ở `/quan-tri/hen-gio` (dùng được cả khi vào bằng Cloudflare Access). Mã: `src/chamcheo/timer.ts`.
+- **Màn hình tổng kết** (chủ dự án yêu cầu 25/12): nút **🏆 Tổng kết** (phím T, ai cũng mở được) chiếu toàn khung top 3 dẫn đầu, top 3 cuối và số cá chép chưa chấm ai / chưa được ai chấm của ngày đang xem. Chỉ xếp hạng người được chấm, theo trung bình các lượt nhận được; bằng điểm thì nhiều lượt hơn xếp trên (`rankReceived` trong `logic.js`). Hai con số do máy chủ tính (`participation` trong `live.ts`): trên người có mặt nếu buổi đó đã có điểm danh, chưa có thì trên cả danh sách; chỉ gửi con số, không gửi tên người vắng cho khách.
 - **Migration 0013** (`stage_timer`) **chưa chạy** trên D1 nào; mã tự tạo bảng khi admin đặt giờ lần đầu, chạy sau cũng không lỗi (`IF NOT EXISTS`).
 
 ## [45n-hub] Quyết định của khóa 45N K02
