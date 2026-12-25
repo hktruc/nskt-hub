@@ -113,6 +113,25 @@ export function buildRoster(checkIn: string[][] | null, day: string, withAbsent:
   return [...teams].sort(([a], [b]) => a.localeCompare(b)).map(([ma, thanhVien]) => ({ ma, thanhVien }));
 }
 
+/**
+ * Số cá chép chưa chấm ai và chưa được ai chấm trong ngày, chỉ trả về con số (không nêu tên) nên khách cũng xem được.
+ * Đã có điểm danh buổi đó: tính trên người có mặt (cộng người có lượt chấm dù chưa điểm danh). Chưa có điểm danh: tính trên cả danh sách.
+ */
+export function participation(checkIn: string[][] | null, day: string, luot: Pick<StageRecord, "nguoiCham" | "nguoiNhan">[]) {
+  const all = buildRoster(checkIn, day, true).flatMap((d) => d.thanhVien);
+  if (!all.length) return null;
+  const theoDiemDanh = all.some((m) => m.vang);
+  const gave = new Set(luot.map((r) => r.nguoiCham.id));
+  const got = new Set(luot.map((r) => r.nguoiNhan.id));
+  const base = new Set([...all.filter((m) => !m.vang).map((m) => m.id), ...gave, ...got]);
+  return {
+    tong: base.size,
+    theoDiemDanh,
+    chuaCham: [...base].filter((id) => !gave.has(id)).length,
+    chuaDuocCham: [...base].filter((id) => !got.has(id)).length,
+  };
+}
+
 /** Buổi học thứ mấy: đếm theo tuần kể từ buổi đầu (hồ sơ khóa). Không phải đúng thứ trong tuần thì để trống. */
 export function sessionOf(day: string): { so: number; tuan: number } | null {
   const first = COURSE.chamCheo?.firstSessionDay;
@@ -133,6 +152,7 @@ export function buildDay(source: StageSource, day: string, btc: boolean) {
     buoi: sessionOf(day),
     doi: buildRoster(source.checkIn, day, btc),
     luot,
+    thamGia: participation(source.checkIn, day, luot),
     ...(btc
       ? { nguon: { tongDong: parsed.total, hienThi: parsed.records.length, bo: parsed.total - parsed.records.length - parsed.merged, lyDo: parsed.dropped, gop: parsed.merged, trongNgay: luot.length } }
       : {}),

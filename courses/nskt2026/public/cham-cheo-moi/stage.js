@@ -1,7 +1,7 @@
 // Màn hình chấm chéo: điều khiển trình chiếu. Chỉ nói chuyện với máy chủ qua `api` (xem api.js), nên chạy được với dữ liệu giả để duyệt giao diện.
 //
 //   api.phien()            → { vaiTro: "khach" | "btc", ten?: string, admin?: boolean, chang2Tu?: "YYYY-MM-DD" }
-//   api.ketQua(ngay, tin)  → { buoi?: {so, tuan}, doi: [{ma, thanhVien: [{id, ten, vang?}]}], luot: [lượt chấm, xem logic.js] }
+//   api.ketQua(ngay, tin)  → { buoi?: {so, tuan}, doi: [{ma, thanhVien: [{id, ten, vang?}]}], luot: [lượt chấm, xem logic.js], thamGia?: {tong, theoDiemDanh, chuaCham, chuaDuocCham} }
 //
 // Luật trình chiếu (giữ như màn hình cũ):
 //  - Hôm nay: chiếu lần lượt các lượt CHƯA chiếu (nhớ trong trình duyệt); lượt mới đến thì xếp hàng, chiếu tiếp theo thứ tự thời gian.
@@ -9,7 +9,7 @@
 //  - Chặng 2 (từ `chang2Tu`): cả 6 câu trả lời của một lượt nằm trên một màn hình, không lật trang. Chặng 1 giữ cách chia trang cũ.
 //  - Hết hàng đợi: luân phiên 12 đội, mỗi đội 10 giây (trừ khi đã ghim đội).
 //  - Mỗi 10 giây hỏi dữ liệu mới. Đổi ngày nhanh không để kết quả cũ ghi đè kết quả mới.
-import { COLORS, PAGE_LIMIT, TEAM_IDS, agoText, clockText, countdownText, esc, fieldsOf, formatDate, GUIDE_HTML, newTimer, normalizeRecords, paginate, pendingOf, READ_MAX_ALL, readMs, shortTime, timerStep, todayVN } from "./logic.js";
+import { COLORS, PAGE_LIMIT, TEAM_IDS, agoText, clockText, countdownText, esc, fieldsOf, formatDate, GUIDE_HTML, newTimer, normalizeRecords, paginate, pendingOf, rankReceived, READ_MAX_ALL, readMs, shortTime, timerStep, todayVN } from "./logic.js";
 
 const safeStorage = () => {
   try {
@@ -29,7 +29,7 @@ export function startStage(opts) {
   const S = {
     role: "khach", user: "", day: "", doi: new Map(), records: [], index: 0, page: 0, pages: [], playing: false,
     focus: "T01", pinned: null, pending: new Map(), known: new Set(), queue: [], eventMode: false,
-    loading: false, loaded: false, version: 0, signal: "", speed: 1, lastOk: 0, userPaused: false, layout: "khoi", fx: "manh", sound: false, beeps: 0, nguon: null, admin: false, chang: 1, chang2Tu: "", timer: null, skew: 0, invite: null, qrOk: false, guide: null,
+    loading: false, loaded: false, version: 0, signal: "", speed: 1, lastOk: 0, userPaused: false, layout: "khoi", fx: "manh", sound: false, beeps: 0, nguon: null, admin: false, chang: 1, chang2Tu: "", timer: null, skew: 0, invite: null, qrOk: false, guide: null, sum: false, thamGia: null,
   };
   let guideTimer = null, guideLoop = null, readTimer = null, idleTimer = null, signalTimer = null, pollTimer = null, freshTimer = null, countdownTimer = null, timerPoll = null, quietTimer = null, controller = null;
   let wasPlaying = false, hadIdle = false;
@@ -49,6 +49,7 @@ export function startStage(opts) {
   }
   function stopRead() { clearTimeout(readTimer); resetReadBar(false); }
   function startRead(ms) {
+    if (S.sum) return; // đang xem tổng kết: đóng lại mới đọc tiếp
     readTimer = setTimeout(advancePage, ms);
     const fill = resetReadBar(true);
     void fill.offsetWidth;
@@ -255,12 +256,64 @@ export function startStage(opts) {
   }
   let wasPlayingG = false, hadIdleG = false;
   function popGuide() {
-    if (S.guide || !isToday() || !S.loaded || !S.records.length || root.querySelector("dialog[open]")) return;
+    if (S.guide || S.sum || !isToday() || !S.loaded || !S.records.length || root.querySelector("dialog[open]")) return;
     wasPlayingG = S.playing; hadIdleG = Boolean(idleTimer);
     stopRead(); stopIdle();
     setGuide("dinhky");
     guideTimer = setTimeout(endGuide, guideShowMs);
   }
+
+  // ---------- Màn hình tổng kết: top 3 đầu, top 3 cuối (chỉ người được chấm), số chưa chấm / chưa được chấm ----------
+  // Bấm "🏆 Tổng kết" (hoặc phím T) để mở, bấm lại (hoặc Esc) để về chỗ đang chiếu. Trong lúc mở vẫn tự cập nhật lượt mới.
+  let hadIdleS = false;
+  const diemText = (n) => n.toFixed(2).replace(".", ",");
+  function rankCard(p, kind) {
+    const mark = kind === "dau" ? ["🥇", "🥈", "🥉"][p.hang - 1] : `#${p.hang}`;
+    return `<li class="s-card" style="--doi:${COLORS[p.doi]}"><span class="s-rank">${mark}</span><div class="s-who"><strong>${esc(p.ten)}</strong><span><i>${esc(p.doi)}</i> ${p.luot} lượt được chấm</span></div><b class="s-score">${diemText(p.diem)}</b></li>`;
+  }
+  function rankBox(kind, title, list, same, empty) {
+    return `<section class="s-box ${kind}"><h3>${title}</h3>${list.length ? `<ol>${list.map((p) => rankCard(p, kind)).join("")}</ol>` : `<p class="s-none">${empty}</p>`}${same ? `<p class="s-same">Còn ${same} cá chép khác cùng ${diemText(kind === "dau" ? list.at(-1).diem : list[0].diem)} điểm</p>` : ""}</section>`;
+  }
+  function drawSummary() {
+    const k = rankReceived(S.records), t = S.thamGia;
+    const stat = (n, label, cls = "") => `<div class="s-stat ${cls}"><b>${n}</b><span>${label}</span></div>`;
+    $("#summaryPanel").innerHTML = `<div class="summary"><div class="s-head"><div><h2>🏆 TỔNG KẾT CHẤM CHÉO</h2><p>${esc($("#sessionName").textContent)} · ${formatDate(S.day)}</p></div><div class="countdown" data-countdown hidden role="timer" aria-label="Thời gian còn lại"></div></div>` +
+      `<div class="s-ranks">${rankBox("dau", "TOP 3 DẪN ĐẦU", k.dau, k.dauCung, "Chưa có ai được chấm.")}${rankBox("cuoi", "TOP 3 CUỐI", k.cuoi, k.cuoiCung, "Cần hơn 3 người được chấm.")}</div>` +
+      `<div class="s-stats">${stat(S.records.length, "lượt chấm")}${stat(new Set(S.records.map((r) => r.nguoiNhan.id)).size, "cá chép đã được chấm")}${stat(t ? t.chuaCham : "—", "cá chép chưa chấm ai", "warn")}${stat(t ? t.chuaDuocCham : "—", "cá chép chưa được ai chấm", "warn")}</div>` +
+      `<p class="s-note">Xếp theo điểm trung bình các lượt được chấm (thang 5), bằng điểm thì ai được chấm nhiều lượt hơn xếp trên.${t ? ` Số chưa chấm và chưa được chấm tính trên ${t.tong} cá chép ${t.theoDiemDanh ? "có mặt buổi này" : "trong danh sách lớp"}.` : ""}</p></div>`;
+    tickCountdown();
+    fitSummary();
+  }
+  function fitSummary() {
+    const box = $("#summaryPanel"), g = box.firstElementChild;
+    if (!g || box.clientHeight === 0) return;
+    let size = phone() ? 16 : Math.min(34, Math.max(14, window.innerWidth * 0.0165));
+    g.style.fontSize = `${size}px`;
+    if (phone()) return;
+    const over = () => [g, ...g.querySelectorAll(".s-box")].some((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+    while (over() && size > 9) { size -= 0.5; g.style.fontSize = `${size}px`; }
+  }
+  function setSummary(open) {
+    S.sum = open;
+    document.body.dataset.sum = open ? "1" : "0";
+    $("#summaryBtn").textContent = open ? "↩ Đóng tổng kết" : "🏆 Tổng kết";
+  }
+  function toggleSummary() {
+    if (!S.loaded) return;
+    if (!S.sum) {
+      if (S.guide === "dinhky") endGuide();
+      hadIdleS = Boolean(idleTimer);
+      stopRead(); stopIdle();
+      setSummary(true);
+      drawSummary();
+      return;
+    }
+    setSummary(false);
+    if (S.queue.length && !S.eventMode) { startNextEvent(); return; }
+    if (S.guide) drawGuide(); else refit();
+    if (!S.playing && hadIdleS && !S.pinned) startIdle();
+  }
+
   function renderEmpty(message, { invite = false } = {}) {
     S.invite = invite ? message : null;
     setGuide(invite ? "cho" : null);
@@ -350,6 +403,7 @@ export function startStage(opts) {
   function show(i, { animate = true, consume = true } = {}) {
     if (!S.records.length) return;
     if (S.guide) setGuide(null);
+    if (S.sum) setSummary(false);
     stopIdle();
     S.index = Math.max(0, Math.min(i, S.records.length - 1));
     S.page = 0;
@@ -432,6 +486,7 @@ export function startStage(opts) {
   function applyDay(data) {
     S.doi = new Map((data.doi || []).map((d) => [d.ma, d.thanhVien || []]));
     S.nguon = data.nguon || null;
+    S.thamGia = data.thamGia || null;
     if (data.chang && data.chang !== S.chang) paintChang(data.chang); // máy chủ quyết định chặng
     $("#sessionName").textContent = data.buoi ? `BUỔI ${data.buoi.so} · TUẦN ${data.buoi.tuan}` : "CHẤM CHÉO ĐỒNG ĐỘI & LIÊN ĐỘI";
   }
@@ -473,8 +528,9 @@ export function startStage(opts) {
         if (fresh.length) beep();
         for (const r of fresh) { S.known.add(r.khoa); S.queue.push(r.khoa); S.pending.set(r.nguoiNhan.doi, (S.pending.get(r.nguoiNhan.doi) || 0) + 1); }
         if (!S.eventMode && !S.playing) renderRoster(); else buildTeams();
-        if (S.queue.length && !S.eventMode && S.guide !== "dinhky" && !root.querySelector("dialog[open]")) startNextEvent();
+        if (S.queue.length && !S.eventMode && !S.sum && S.guide !== "dinhky" && !root.querySelector("dialog[open]")) startNextEvent();
       }
+      if (S.sum) drawSummary();
       S.lastOk = Date.now(); updateFresh();
       setStatus(isToday() ? "ĐANG CHẠY THỰC TẾ" : "ĐANG XEM LỊCH SỬ");
     } catch (error) {
@@ -510,6 +566,7 @@ export function startStage(opts) {
   async function switchDay(day) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day === S.day) return;
     S.version++;
+    if (S.sum) setSummary(false);
     controller?.abort();
     S.loading = false;
     stopRead(); stopIdle();
@@ -576,6 +633,7 @@ export function startStage(opts) {
     if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".person-link")) { e.preventDefault(); openPerson(e.target.dataset.id); }
   });
   on($("#play"), "click", () => {
+    if (S.sum) { toggleSummary(); return; }
     S.playing = !S.playing;
     S.userPaused = !S.playing;
     updateFresh();
@@ -661,6 +719,8 @@ export function startStage(opts) {
       case "ArrowLeft": case "PageUp": click("#prev"); break;
       case "Home": click("#restart"); break;
       case "f": case "F": click("#fullscreen"); break;
+      case "t": case "T": click("#summaryBtn"); break;
+      case "Escape": if (S.sum) toggleSummary(); break;
       case "p": case "P": click("#pin"); break;
       default: return;
     }
@@ -685,6 +745,7 @@ export function startStage(opts) {
   on(window, "resize", () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
+      if (S.sum) { fitSummary(); return; }
       if (S.guide) { fitGuide(); return; }
       const r = S.records[S.index];
       if (!r) return;
@@ -717,6 +778,7 @@ export function startStage(opts) {
     }
     $("#overviewTable").innerHTML = rows.length ? `<table><thead><tr><th>Thành viên</th><th class="n">Đã chấm</th><th class="n">Được chấm</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : '<p class="muted">Mọi người đều đã chấm và được chấm.</p>';
   }
+  on($("#summaryBtn"), "click", toggleSummary);
   on($("#changBtn"), "click", toggleChang);
   on($("#overviewBtn"), "click", () => {
     if (!btc()) return;
