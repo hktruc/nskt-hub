@@ -1,14 +1,15 @@
 // Màn hình chấm chéo: điều khiển trình chiếu. Chỉ nói chuyện với máy chủ qua `api` (xem api.js), nên chạy được với dữ liệu giả để duyệt giao diện.
 //
-//   api.phien()            → { vaiTro: "khach" | "btc", ten?: string }
+//   api.phien()            → { vaiTro: "khach" | "btc", ten?: string, admin?: boolean, chang2Tu?: "YYYY-MM-DD" }
 //   api.ketQua(ngay, tin)  → { buoi?: {so, tuan}, doi: [{ma, thanhVien: [{id, ten, vang?}]}], luot: [lượt chấm, xem logic.js] }
 //
 // Luật trình chiếu (giữ như màn hình cũ):
 //  - Hôm nay: chiếu lần lượt các lượt CHƯA chiếu (nhớ trong trình duyệt); lượt mới đến thì xếp hàng, chiếu tiếp theo thứ tự thời gian.
 //  - Ngày cũ: tự phát từ đầu.
+//  - Chặng 2 (từ `chang2Tu`): cả 6 câu trả lời của một lượt nằm trên một màn hình, không lật trang. Chặng 1 giữ cách chia trang cũ.
 //  - Hết hàng đợi: luân phiên 12 đội, mỗi đội 10 giây (trừ khi đã ghim đội).
 //  - Mỗi 10 giây hỏi dữ liệu mới. Đổi ngày nhanh không để kết quả cũ ghi đè kết quả mới.
-import { COLORS, PAGE_LIMIT, TEAM_IDS, agoText, clockText, countdownText, esc, fieldsOf, formatDate, GUIDE_HTML, newTimer, normalizeRecords, paginate, parseTimerInput, pendingOf, readMs, shortTime, timerStep, todayVN } from "./logic.js";
+import { COLORS, PAGE_LIMIT, TEAM_IDS, agoText, clockText, countdownText, esc, fieldsOf, formatDate, GUIDE_HTML, newTimer, normalizeRecords, paginate, pendingOf, READ_MAX_ALL, readMs, shortTime, timerStep, todayVN } from "./logic.js";
 
 const safeStorage = () => {
   try {
@@ -22,15 +23,15 @@ const safeStorage = () => {
 };
 
 export function startStage(opts) {
-  const { api, root = document, now = () => new Date(), pollMs = 10000, idleMs = 10000, signalMs = 3600, quietMs = 4000, guideEveryMs = 300000, guideShowMs = 30000, qrSrc = "/cham-cheo-moi/qr.png", loginHref = "/dang-nhap?tiep=%2Fcham-cheo-moi%2F", logoutAction = "/dang-xuat" } = opts;
+  const { api, root = document, now = () => new Date(), pollMs = 10000, timerMs = 3000, idleMs = 10000, signalMs = 3600, quietMs = 4000, guideEveryMs = 300000, guideShowMs = 30000, qrSrc = "/cham-cheo-moi/qr.png", loginHref = "/dang-nhap?tiep=%2Fcham-cheo-moi%2F", logoutAction = "/dang-xuat" } = opts;
   const storage = opts.storage ?? safeStorage();
   const $ = (s) => root.querySelector(s);
   const S = {
     role: "khach", user: "", day: "", doi: new Map(), records: [], index: 0, page: 0, pages: [], playing: false,
     focus: "T01", pinned: null, pending: new Map(), known: new Set(), queue: [], eventMode: false,
-    loading: false, loaded: false, version: 0, signal: "", speed: 1, lastOk: 0, userPaused: false, layout: "khoi", fx: "manh", sound: false, beeps: 0, nguon: null, invite: null, qrOk: false, guide: null,
+    loading: false, loaded: false, version: 0, signal: "", speed: 1, lastOk: 0, userPaused: false, layout: "khoi", fx: "manh", sound: false, beeps: 0, nguon: null, admin: false, chang: 1, chang2Tu: "", timer: null, skew: 0, invite: null, qrOk: false, guide: null,
   };
-  let guideTimer = null, guideLoop = null, readTimer = null, idleTimer = null, signalTimer = null, pollTimer = null, freshTimer = null, countdownTimer = null, quietTimer = null, controller = null;
+  let guideTimer = null, guideLoop = null, readTimer = null, idleTimer = null, signalTimer = null, pollTimer = null, freshTimer = null, countdownTimer = null, timerPoll = null, quietTimer = null, controller = null;
   let wasPlaying = false, hadIdle = false;
   const today = () => todayVN(now());
   const isToday = () => S.day === today();
@@ -101,49 +102,69 @@ export function startStage(opts) {
   function fitGuide() {
     const box = $("#guidePanel"), g = box?.querySelector(".guide");
     if (!box || !g || box.clientHeight === 0) return;
-    let size = Math.min(28, Math.max(14, window.innerWidth * 0.0175));
+    let size = Math.min(44, Math.max(14, window.innerWidth * 0.0225));
     g.style.fontSize = `${size}px`;
     while (box.scrollHeight > box.clientHeight + 1 && size > 10) { size -= 0.5; g.style.fontSize = `${size}px`; }
   }
   // Đồng hồ đếm ngược đến giờ hết buổi, đặt trên mã QR (cả ở khung danh sách đội và màn hình hướng dẫn).
-  // Người trình chiếu (không cần đăng nhập) bấm "Đặt giờ" để gõ số phút (VD 10) hoặc giờ kết thúc (VD 20:30): đếm ngược, còn 5 phút
-  // phát chuông ngắn, hết giờ phát chuông dài. Không đặt thì đồng hồ tự đếm tới giờ hết buổi (im lặng).
-  const CD_INNER =
+  // Chỉ admin đã đăng nhập thấy nút "Đặt giờ" (ở máy nào cũng được): giờ lưu trên máy chủ, mọi màn hình đang chiếu tự lấy về sau ~3 giây.
+  // Còn 5 phút phát chuông ngắn, hết giờ phát chuông dài. Không đặt thì đồng hồ tự đếm tới giờ hết buổi (im lặng).
+  const cdInner = () =>
     '<div class="countdown" data-countdown hidden title="Thời gian còn lại" role="timer" aria-label="Thời gian còn lại"></div>' +
     '<div class="cd-tools">' +
-    '<button type="button" class="cd-btn" data-cd-open>⏱ Đặt giờ</button>' +
-    '<form class="cd-form" data-cd-form hidden autocomplete="off">' +
-    '<input name="gio" maxlength="8" inputmode="text" placeholder="10 hoặc 20:30" aria-label="Số phút hoặc giờ kết thúc">' +
-    '<button type="submit" class="cd-go">Bắt đầu</button>' +
-    '<button type="button" class="cd-x" data-cd-test title="Nghe thử chuông">🔔</button>' +
-    '<button type="button" class="cd-x" data-cd-stop title="Dừng, bỏ giờ đã đặt" hidden>Dừng</button>' +
-    '</form>' +
-    '<span class="cd-msg" data-cd-msg role="status"></span>' +
-    '</div>';
-  const COUNTDOWN_HTML = `<div class="cd-wrap" data-cdslot>${CD_INNER}</div>`;
-  root.querySelectorAll("[data-cdslot]").forEach((el) => { el.innerHTML = CD_INNER; });
+    (S.admin
+      ? '<button type="button" class="cd-btn" data-cd-open>⏱ Đặt giờ</button>' +
+        '<form class="cd-form" data-cd-form hidden autocomplete="off">' +
+        '<input name="gio" maxlength="8" inputmode="text" placeholder="10 hoặc 20:30" aria-label="Số phút hoặc giờ kết thúc">' +
+        '<button type="submit" class="cd-go">Bắt đầu</button>' +
+        '<button type="button" class="cd-x" data-cd-test title="Nghe thử chuông">🔔</button>' +
+        '<button type="button" class="cd-x" data-cd-stop title="Dừng, bỏ giờ đã đặt" hidden>Dừng</button>' +
+        '</form>'
+      : "") +
+    '</div>' +
+    '<span class="cd-msg" data-cd-msg role="status"></span>'; // ngoài cd-tools: vẫn hiện khi thanh điều khiển tự ẩn
+  const countdownHtml = () => `<div class="cd-wrap" data-cdslot>${cdInner()}</div>`;
+  const drawTools = () => root.querySelectorAll("[data-cdslot]").forEach((el) => { el.innerHTML = cdInner(); });
+  drawTools();
   const endTime = new URLSearchParams(location.search).get("het") || undefined;
-  const TIMER_KEY = "nskt-chamcheo-hengio";
-  const loadTimer = () => {
-    try {
-      const t = JSON.parse(storage.getItem(TIMER_KEY) || "null");
-      return t && Number.isFinite(t.endMs) && now().getTime() - t.endMs < 60000 ? { endMs: t.endMs, warned: !!t.warned, ended: !!t.ended } : null;
-    } catch { return null; }
-  };
-  const saveTimer = () => { try { storage.setItem(TIMER_KEY, JSON.stringify(S.timer)); } catch { /* bỏ qua */ } };
-  S.timer = loadTimer();
-  let cdMsg = "";
+  // Giờ máy chủ = giờ máy này + độ lệch; đếm theo giờ máy chủ để máy chiếu lệch giờ vẫn đúng.
+  const serverNow = () => now().getTime() + S.skew;
+  function applyTimer(d) {
+    if (!d || !Number.isFinite(d.bayGio)) return;
+    S.skew = d.bayGio - now().getTime();
+    if (!d.ketThuc) S.timer = null;
+    else if (S.timer?.endMs !== d.ketThuc) S.timer = newTimer(d.ketThuc, serverNow());
+    tickCountdown();
+  }
+  let timerBusy = false, timerSeq = 0;
+  async function pullTimer() {
+    if (timerBusy || !api.henGio) return;
+    timerBusy = true;
+    const seq = timerSeq;
+    // Mất mạng thì giữ đồng hồ đang chạy; admin vừa đặt giờ mới thì bỏ câu trả lời cũ.
+    try { const d = await api.henGio(); if (seq === timerSeq) applyTimer(d); } catch { /* thử lại lần sau */ } finally { timerBusy = false; }
+  }
+  async function sendTimer(body) {
+    timerSeq++;
+    let d;
+    try { d = await api.datGio(body); } catch { d = { loi: "Không đặt được giờ, hãy thử lại." }; }
+    timerSeq++;
+    cdMsg = d.loi || "";
+    if (d.loi) tickCountdown(); else applyTimer(d);
+    return !d.loi;
+  }
+  let cdMsg = "", audioReady = false;
   function tickCountdown() {
     let text = null, state = "", manual = false;
     if (S.timer) {
-      const r = timerStep(S.timer, now().getTime());
-      if (r.timer.warned !== S.timer.warned || r.timer.ended !== S.timer.ended) { S.timer = r.timer; saveTimer(); }
+      const r = timerStep(S.timer, serverNow());
+      if (r.timer.warned !== S.timer.warned || r.timer.ended !== S.timer.ended) S.timer = r.timer;
       if (r.ring) chime(r.ring);
       text = clockText(r.remaining);
       manual = true;
       state = r.remaining <= 0 ? "end" : r.remaining <= 300 ? "warn" : "";
       // Hết giờ rồi một phút thì tự bỏ, đồng hồ về chế độ tự động.
-      if (r.remaining <= 0 && now().getTime() - S.timer.endMs > 60000) { S.timer = null; saveTimer(); text = null; manual = false; state = ""; }
+      if (r.remaining <= 0 && serverNow() - S.timer.endMs > 60000) { S.timer = null; text = null; manual = false; state = ""; }
     } else if (isToday()) {
       text = countdownText(now(), endTime);
     }
@@ -155,7 +176,7 @@ export function startStage(opts) {
     });
     root.querySelectorAll("[data-cd-open]").forEach((b) => { b.textContent = S.timer ? "⏱ Đổi giờ" : "⏱ Đặt giờ"; });
     root.querySelectorAll("[data-cd-stop]").forEach((b) => { b.hidden = !S.timer; });
-    root.querySelectorAll("[data-cd-msg]").forEach((m) => { m.textContent = cdMsg; });
+    root.querySelectorAll("[data-cd-msg]").forEach((m) => { m.textContent = cdMsg || (S.timer && !audioReady ? "🔔 Bấm vào màn hình một lần để bật chuông" : ""); });
   }
   // Chuông tự tạo bằng trình duyệt (không cần tệp âm thanh). Trình duyệt chỉ cho phát sau khi người dùng bấm vào trang ít nhất một lần.
   function unlockAudio() {
@@ -191,7 +212,7 @@ export function startStage(opts) {
     unlockAudio();
     const slot = t.closest("[data-cdslot]");
     if (t.matches("[data-cd-test]")) { chime("warn"); return; }
-    if (t.matches("[data-cd-stop]")) { S.timer = null; saveTimer(); cdMsg = ""; slot?.querySelector("[data-cd-form]")?.setAttribute("hidden", ""); tickCountdown(); return; }
+    if (t.matches("[data-cd-stop]")) { slot?.querySelector("[data-cd-form]")?.setAttribute("hidden", ""); sendTimer({ dung: true }); return; }
     const f = slot?.querySelector("[data-cd-form]");
     if (!f) return;
     f.hidden = !f.hidden;
@@ -203,24 +224,20 @@ export function startStage(opts) {
     const f = e.target.closest?.("[data-cd-form]");
     if (!f) return;
     e.preventDefault();
-    const ok = unlockAudio();
-    const r = parseTimerInput(new FormData(f).get("gio"), now());
-    if (r.error) { cdMsg = r.error; tickCountdown(); return; }
-    S.timer = newTimer(r.endMs, now().getTime());
-    saveTimer();
-    cdMsg = ok ? "" : "Bấm vào màn hình một lần để bật chuông.";
-    f.hidden = true;
-    f.reset();
-    tickCountdown();
+    unlockAudio();
+    const gio = String(new FormData(f).get("gio") ?? "");
+    sendTimer({ gio }).then((ok) => { if (ok) { f.hidden = true; f.reset(); } });
   });
   on(root, "keydown", (e) => {
     if (e.key === "Escape" && e.target.closest?.("[data-cd-form]")) { e.target.closest("[data-cd-form]").hidden = true; cdMsg = ""; tickCountdown(); }
   });
-  // Mở trang rồi bấm bất kỳ đâu một lần là chuông đã sẵn sàng (đề phòng hẹn giờ xong mới mở lại trang).
-  on(document, "pointerdown", () => { if (S.timer) unlockAudio(); });
+  // Bấm bất kỳ đâu (hoặc nhấn phím) một lần là chuông đã sẵn sàng cho cả buổi, kể cả khi admin hẹn giờ sau đó từ máy khác.
+  const ready = () => { audioReady = unlockAudio(); tickCountdown(); };
+  on(document, "pointerdown", ready);
+  on(document, "keydown", ready);
   }
   function drawGuide() {
-    $("#guidePanel").innerHTML = `<div class="guide">${GUIDE_HTML}${S.qrOk ? `<div class="g-qr">${COUNTDOWN_HTML}<div class="qr-big"><img src="${esc(qrSrc)}" alt="Mã QR chấm chéo cho học viên"></div><b>QUÉT BẰNG ZALO ĐỂ CHẤM CHÉO</b></div>` : ""}</div>`;
+    $("#guidePanel").innerHTML = `<div class="guide">${GUIDE_HTML}${S.qrOk ? `<div class="g-qr">${countdownHtml()}<div class="qr-big"><img src="${esc(qrSrc)}" alt="Mã QR chấm chéo cho học viên"></div><b>QUÉT BẰNG ZALO ĐỂ CHẤM CHÉO</b></div>` : ""}</div>`;
     tickCountdown();
     fitGuide();
   }
@@ -253,7 +270,8 @@ export function startStage(opts) {
     $("#eventTime").textContent = formatDate(S.day);
     setPerson("from", null); setPerson("to", null);
     $("#commentBody").textContent = message;
-    $("#page").textContent = "TRANG 0/0";
+    $("#commentBody").style.fontSize = "";
+    $("#page").textContent = S.chang === 2 ? "" : "TRANG 0/0";
     $("#progress").textContent = `0 lượt · ${formatDate(S.day)}`;
     $("#review").classList.remove("cross"); $("#review").classList.add("same");
     setPlayLabel("▶ Phát lại");
@@ -295,15 +313,38 @@ export function startStage(opts) {
     return pages;
   }
 
+  // ---------- Chặng 2: 6 câu trả lời trên một màn hình, chữ tự co cho vừa ----------
+  function sixHtml(r) {
+    return r.tieuChi.map((c, i) => {
+      const n = parseFloat(String(c.diem).replace(",", "."));
+      const text = String(c.nhanXet || "").trim();
+      return `<div class="six"><div class="fhead"><b>${i + 1}. ${esc(c.ten)}</b>${Number.isFinite(n) ? `<span class="stars" aria-label="${esc(n)} điểm">${stars(n)}</span>` : ""}</div><p class="ftext${text ? "" : " none"}">${text ? esc(text) : "Không có nhận xét"}</p></div>`;
+    }).join("");
+  }
+  function fitSix() {
+    const body = $("#commentBody");
+    body.style.fontSize = "";
+    if (body.clientHeight === 0 || phone()) return; // điện thoại: xếp một cột, cuộn dọc
+    let size = Math.min(40, Math.max(16, window.innerWidth * 0.0165)) * (Number($("#fontSize").value) || 1);
+    body.style.fontSize = `${size}px`;
+    while (body.scrollHeight > body.clientHeight + 1 && size > 9) { size -= 0.5; body.style.fontSize = `${size}px`; }
+  }
+  const pagesOf = (r) => (S.chang === 2 ? [[]] : fitPages(fieldsOf(r)));
+
   function renderPage() {
     const r = S.records[S.index];
     if (!r) return;
-    const group = S.pages[S.page];
-    $("#commentBody").innerHTML = pageHtml(group);
-    $("#page").textContent = `TRANG ${S.page + 1}/${S.pages.length}`;
+    if (S.chang === 2) {
+      $("#commentBody").innerHTML = sixHtml(r);
+      fitSix();
+      $("#page").textContent = r.diemTB ? `ĐIỂM TRUNG BÌNH ${r.diemTB}` : "";
+    } else {
+      $("#commentBody").innerHTML = pageHtml(S.pages[S.page]);
+      $("#page").textContent = `TRANG ${S.page + 1}/${S.pages.length}`;
+    }
     $("#progress").textContent = `Lượt ${S.index + 1}/${S.records.length} · ${shortTime(r.gui)} · ${isToday() ? "TRỰC TIẾP" : "LỊCH SỬ"} ${formatDate(S.day)}`;
     stopRead();
-    if (S.playing) startRead(readMs($("#commentBody").textContent.length, S.speed));
+    if (S.playing) startRead(readMs($("#commentBody").textContent.length, S.speed, S.chang === 2 ? READ_MAX_ALL : undefined));
   }
 
   function show(i, { animate = true, consume = true } = {}) {
@@ -325,7 +366,7 @@ export function startStage(opts) {
     $("#eventType").textContent = cross ? "CHẤM LIÊN ĐỘI" : "CHẤM NỘI BỘ";
     $("#eventTime").textContent = shortTime(r.gui);
     setPerson("from", r.nguoiCham); setPerson("to", r.nguoiNhan);
-    S.pages = fitPages(fieldsOf(r));
+    S.pages = pagesOf(r);
     if (animate) S.signal = S.focus;
     renderRoster(r.nguoiNhan.id, animate);
     if (animate) signalReceiver(S.focus);
@@ -391,6 +432,7 @@ export function startStage(opts) {
   function applyDay(data) {
     S.doi = new Map((data.doi || []).map((d) => [d.ma, d.thanhVien || []]));
     S.nguon = data.nguon || null;
+    if (data.chang && data.chang !== S.chang) paintChang(data.chang); // máy chủ quyết định chặng
     $("#sessionName").textContent = data.buoi ? `BUỔI ${data.buoi.so} · TUẦN ${data.buoi.tuan}` : "CHẤM CHÉO ĐỒNG ĐỘI & LIÊN ĐỘI";
   }
 
@@ -445,14 +487,33 @@ export function startStage(opts) {
     }
   }
 
+  function setDay(day) {
+    S.day = day;
+    paintChang(S.chang2Tu && day >= S.chang2Tu ? 2 : 1);
+    $("#dayInput").value = day;
+  }
+  function paintChang(chang) {
+    S.chang = chang;
+    document.body.dataset.chang = String(S.chang);
+    $("#changBtn").textContent = S.chang === 2 ? "🗂 Chấm chéo chặng 1" : "↩ Về hôm nay";
+  }
+  /** Nút "Chấm chéo chặng 1": mở buổi cuối của chặng 1 (xem buổi khác bằng ô Ngày); bấm lần nữa thì về màn hình hôm nay. */
+  async function toggleChang() {
+    if (S.chang === 1) { await switchDay(today()); return; }
+    const from = S.day;
+    let ngay = null;
+    try { ngay = (await api.chang1()).ngay; } catch { /* báo ở dưới */ }
+    if (S.day !== from) return;
+    if (ngay) await switchDay(ngay); else setStatus("CHƯA MỞ ĐƯỢC DỮ LIỆU CHẶNG 1 · HÃY BẤM LẠI", "error");
+  }
+
   async function switchDay(day) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day === S.day) return;
     S.version++;
     controller?.abort();
     S.loading = false;
     stopRead(); stopIdle();
-    S.playing = false; S.userPaused = false; S.lastOk = 0; updateFresh(); S.loaded = false; S.eventMode = false; S.queue = []; S.known.clear(); S.records = []; S.pending = new Map(); S.day = day;
-    $("#dayInput").value = day;
+    S.playing = false; S.userPaused = false; S.lastOk = 0; updateFresh(); S.loaded = false; S.eventMode = false; S.queue = []; S.known.clear(); S.records = []; S.pending = new Map(); setDay(day);
     renderEmpty("Đang tải dữ liệu của ngày đã chọn…");
     await sync(true).catch(() => {});
   }
@@ -493,7 +554,7 @@ export function startStage(opts) {
     document.body.dataset.role = S.role;
     const box = $("#account");
     box.innerHTML = S.role === "btc"
-      ? `<span class="who">${esc(user || "BTC")} · BTC</span><form method="post" action="${esc(logoutAction)}"><button type="submit">Đăng xuất</button></form>`
+      ? `<span class="who">${esc(user || "BTC")} · ${S.admin ? "Admin" : "BTC"}</span><form method="post" action="${esc(logoutAction)}"><button type="submit">Đăng xuất</button></form>`
       : `<a href="${esc(loginHref)}">Đăng nhập BTC</a>`;
   }
   function setupQr() {
@@ -538,7 +599,7 @@ export function startStage(opts) {
   function refit() {
     const r = S.records[S.index];
     if (!r) return;
-    S.pages = fitPages(fieldsOf(r)); S.page = Math.min(S.page, S.pages.length - 1); renderPage();
+    S.pages = pagesOf(r); S.page = Math.min(S.page, S.pages.length - 1); renderPage();
   }
   function applyFont(v, doRefit = true) {
     const n = Number(v) || 1;
@@ -628,7 +689,7 @@ export function startStage(opts) {
       const r = S.records[S.index];
       if (!r) return;
       const ratio = S.page / Math.max(1, S.pages.length);
-      S.pages = fitPages(fieldsOf(r));
+      S.pages = pagesOf(r);
       S.page = Math.min(S.pages.length - 1, Math.floor(ratio * S.pages.length));
       renderPage();
     }, 200);
@@ -656,6 +717,7 @@ export function startStage(opts) {
     }
     $("#overviewTable").innerHTML = rows.length ? `<table><thead><tr><th>Thành viên</th><th class="n">Đã chấm</th><th class="n">Được chấm</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : '<p class="muted">Mọi người đều đã chấm và được chấm.</p>';
   }
+  on($("#changBtn"), "click", toggleChang);
   on($("#overviewBtn"), "click", () => {
     if (!btc()) return;
     wasPlaying = S.playing; hadIdle = Boolean(idleTimer);
@@ -675,8 +737,12 @@ export function startStage(opts) {
     S.role = phien.vaiTro === "btc" ? "btc" : "khach";
     renderAccount(phien.ten);
     setupQr();
-    S.day = today();
-    $("#dayInput").value = S.day;
+    S.admin = phien.admin === true;
+    S.chang2Tu = phien.chang2Tu || "";
+    drawTools();
+    pullTimer();
+    timerPoll = setInterval(pullTimer, timerMs);
+    setDay(today());
     renderEmpty("Đang tải dữ liệu của ngày hôm nay…");
     await sync(true).catch(() => {});
     pollTimer = setInterval(() => sync(false).catch(() => {}), pollMs);
@@ -689,6 +755,6 @@ export function startStage(opts) {
     switchDay,
     /** Nhảy tới trang n của lượt đang chiếu (dùng khi kiểm tra). */
     showPage(n) { S.page = Math.max(0, Math.min(n, S.pages.length - 1)); renderPage(); },
-    destroy() { stopRead(); clearInterval(guideLoop); clearTimeout(guideTimer); clearInterval(freshTimer); clearInterval(countdownTimer); clearTimeout(quietTimer); clearTimeout(signalTimer); clearInterval(idleTimer); clearInterval(pollTimer); controller?.abort(); },
+    destroy() { stopRead(); clearInterval(guideLoop); clearTimeout(guideTimer); clearInterval(freshTimer); clearInterval(countdownTimer); clearInterval(timerPoll); clearTimeout(quietTimer); clearTimeout(signalTimer); clearInterval(idleTimer); clearInterval(pollTimer); controller?.abort(); },
   };
 }

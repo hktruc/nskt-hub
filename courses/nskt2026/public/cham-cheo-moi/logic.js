@@ -98,7 +98,9 @@ export function paginate(fields, limit = PAGE_LIMIT) {
 }
 
 /** Thời gian đọc một trang (mili giây): 3,5 giây + 28 ms mỗi chữ, trong khoảng 5–24 giây, nhân với hệ số tốc độ. */
-export const readMs = (chars, speed = 1) => Math.max(5000, Math.min(24000, 3500 + chars * 28)) * speed;
+export const readMs = (chars, speed = 1, max = 24000) => Math.max(5000, Math.min(max, 3500 + chars * 28)) * speed;
+/** Chặng 2 hiện cả 6 câu trả lời cùng lúc nên cho đọc lâu hơn, tối đa 50 giây. */
+export const READ_MAX_ALL = 50000;
 
 export function formatDate(iso) {
   const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -153,35 +155,9 @@ export function countdownText(now = new Date(), end = CLASS_END_TIME) {
 /** Còn bằng này giây thì phát chuông ngắn nhắc "còn 5 phút". */
 export const WARN_SECONDS = 300;
 
-/**
- * Đọc giờ người trình chiếu gõ vào ô đặt giờ.
- *  - "10", "10p", "10 phút": đếm ngược 10 phút kể từ bây giờ;
- *  - "20:30", "20h30", "20h": đếm ngược tới 20:30 hôm nay (giờ Việt Nam).
- * Trả về { endMs, kind: "phut" | "gio" } hoặc { error } (chữ tiếng Việt để hiện ngay cho người gõ).
- */
-export function parseTimerInput(text, now = new Date()) {
-  const v = String(text ?? "").normalize("NFC").toLowerCase().replace(/\s+/g, "");
-  const startMs = Math.floor(now.getTime() / 1000) * 1000;
-  let m = /^(\d{1,3})(p|ph|phut|phút|')?$/.exec(v);
-  if (m) {
-    const min = Number(m[1]);
-    if (min < 1 || min > 600) return { error: "Số phút từ 1 đến 600." };
-    return { endMs: startMs + min * 60000, kind: "phut" };
-  }
-  m = /^(\d{1,2})[:h](\d{2})?$/.exec(v);
-  if (m) {
-    const h = Number(m[1]), mi = m[2] === undefined ? 0 : Number(m[2]);
-    if (h > 23 || mi > 59) return { error: "Giờ không hợp lệ (VD 20:30)." };
-    const sec = secondsToEnd(now, `${h}:${String(mi).padStart(2, "0")}`);
-    if (sec <= 0) return { error: "Giờ này đã qua, hãy gõ giờ sau bây giờ." };
-    return { endMs: startMs + sec * 1000, kind: "gio" };
-  }
-  return { error: "Gõ số phút (VD 10) hoặc giờ (VD 20:30)." };
-}
-
-/** Tạo bộ đếm: nếu ngay từ đầu chỉ còn ≤ 5 phút thì coi như đã nhắc, không phát chuông ngắn. */
+/** Tạo bộ đếm: nếu ngay từ đầu chỉ còn ≤ 5 phút thì coi như đã nhắc, không phát chuông ngắn; đã hết giờ (mở trang muộn) thì không phát chuông dài. */
 export function newTimer(endMs, nowMs) {
-  return { endMs, warned: endMs - nowMs <= WARN_SECONDS * 1000, ended: false };
+  return { endMs, warned: endMs - nowMs <= WARN_SECONDS * 1000, ended: endMs <= nowMs };
 }
 
 /**
@@ -211,23 +187,18 @@ export function pendingOf(records, from = 0) {
 }
 
 /**
- * Nội dung hướng dẫn chiếu khi hôm nay chưa có lượt chấm (theo slide "Tranh biện nhóm" của BTC, bản cập nhật 11/12: dòng "Trả lời" thêm "có Chánh Kiến").
- * Chuỗi HTML tin cậy, viết cố định ở đây; <em> là phần nhấn mạnh (chữ đỏ).
+ * Nội dung hướng dẫn chiếu khi hôm nay chưa có lượt chấm (theo slide "Tranh biện nhóm" chặng 2 của BTC, 25/12/2026).
+ * Chuỗi HTML tin cậy, viết cố định ở đây; <em> là phần nhấn mạnh (chữ đỏ), <i> là ghi chú nghiêng.
  */
 export const GUIDE_HTML =
   '<div class="g-text">' +
   '<h2>TRANH BIỆN NHÓM</h2>' +
-  '<p class="g-sub">Khó tính (có quan sát tâm) để nâng mình &amp; người cùng tốt lên</p>' +
-  '<p><b class="g-h">MỤC TIÊU:</b> <em>"Tranh biện đa chiều có chánh kiến"</em> → ứng dụng khung tư duy <b>ĐẶT CÂU HỎI</b> (dòng thời gian, vận hành nhân quả, tổng quan, chi tiết, đa chiều &amp; nếu..thì) <b>để trình bày, chia sẻ, hỏi và trả lời</b></p>' +
-  '<p class="g-h">CÁCH THỨC:</p>' +
-  '<p><b>B1. Chia nhóm</b> (<em>4 người/nhóm nhỏ</em>, ko nhất thiết cùng đội) &amp; chọn 01 nội dung trình bày buổi trước (ưu tiên kiến thức tinh hoa)</p>' +
-  '<p><b>B2. Trình bày và tranh biện, có lắng nghe sâu</b> (<em>trình bày như NSKT, nghe như ly nước rỗng</em>)</p>' +
-  '<ul>' +
-  '<li><b>Keep-time:</b> <mark>20p/lượt</mark></li>' +
-  '<li><b>Trình bày:</b> mỗi cá nhân đều trình bày, <em>10p/lượt</em> (đúng giờ, đủ ý)</li>' +
-  '<li><b>Đặt câu hỏi:</b> mỗi cá nhân đều hỏi ít nhất 1 câu</li>' +
-  '<li><b>Trả lời:</b> <em>10p/lượt</em> (trả lời 3 câu hỏi, mỗi câu ~ 3p) và chuyển lượt trình bày tiếp theo; trả lời <em>ngắn gọn, trọng tâm, có Chánh Kiến</em></li>' +
-  '<li><b>Vi phạm:</b> 1 cá nhân chưa trình bày hoặc chưa hỏi → nhóm nhỏ <em>gieo hạt 50k/lỗi</em> ngay tại lớp</li>' +
-  '</ul>' +
-  '<p><b class="g-h">CHẤM ĐIỂM:</b> <em>Xong 1 lượt trình bày</em>, tất cả thành viên <em>chấm chéo</em> cho người trình bày: <em>5p/lượt</em></p>' +
+  '<p class="g-sub"><b>Khó tính</b> (có quan sát tâm) <b>để nâng mình &amp; người cùng tốt lên</b></p>' +
+  '<p><span class="g-h">Mục đích:</span> Tranh biện nhóm có Chánh kiến (tranh biện dựa trên những gì đã học)</p>' +
+  '<p class="g-h">Cách thức:</p>' +
+  '<p>1. Chia nhóm <em>3 người</em> (ko cùng đội)</p>' +
+  '<p>2. Trình bày và phản biện (<em>25p/lượt</em>)</p>' +
+  '<p class="g-in">+ Trình bày: lần lượt mỗi thành viên <em>trình bày slide “Quan sát để thấy”</em> của mình (10p/lượt) <i>(chậm rãi, điềm đạm, thở bụng)</i></p>' +
+  '<p class="g-in">+ Hỏi: các thành viên còn lại lắng nghe &amp; lần lượt <em>đặt tối thiểu 1 câu hỏi theo các khung tư duy Chánh kiến</em> đã học (5p/câu) <i>(lắng nghe sâu, có Chánh kiến)</i></p>' +
+  '<p>3. <em>Chấm điểm chéo</em> theo khung mới (quét QRcode, 5p/lượt)</p>' +
   '</div>';

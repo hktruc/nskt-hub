@@ -54,8 +54,8 @@ export type CourseConfig = {
     /** Người vào sau khai giảng: chỉ tính từ ngày vào + ân hạn, chưa đủ `rankAfterDays` ngày thì chưa xếp hạng. Bỏ trống = không áp quy tắc. */
     newcomer?: { openingDay: string; graceDays: number; rankAfterDays: number };
   };
-  /** Màn hình chấm chéo bản mới (/cham-cheo-moi). `firstSessionDay`: ngày buổi offline đầu tiên, để đếm "Buổi N". */
-  chamCheo?: { firstSessionDay: string };
+  /** Màn hình chấm chéo bản mới (/cham-cheo-moi). `firstSessionDay`: ngày buổi offline đầu tiên, để đếm "Buổi N". `stage2Day`: từ ngày này đọc bảng chặng 2 (6 tiêu chí). */
+  chamCheo?: { firstSessionDay: string; stage2Day: string };
   attendance: {
     checkInFile: string; // tên file Google Sheet (chỉ để hiển thị)
     rosterFile: string;

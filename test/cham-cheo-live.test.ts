@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "../src/app";
-import { buildDay, buildRoster, loadSource, parseLog, resetSourceCache, roundDay, sessionOf } from "../src/chamcheo/live";
+import { buildDay, buildRoster, lastPhase1Day, loadSource, parseLog, resetSourceCache, roundDay, sessionOf } from "../src/chamcheo/live";
 import { createTestDb } from "./helpers/d1";
 import { json, testEnv } from "./helpers/fixtures";
+import { parseTimerInput, readTimer, writeTimer } from "../src/chamcheo/timer";
+import { createUser } from "../src/users/accounts";
 
 // Dữ liệu GIẢ, cùng cấu trúc với trang CHAM_CHEO_LOG thật (theo bản bàn giao của màn hình cũ).
 const HEAD = ["Thời gian gửi", "Cập nhật lúc", "Số lần sửa", "Mã đợt", "Tên đợt", "Thôn", "Mã người chấm", "Người chấm", "Mã người được chấm", "Người được chấm",
@@ -32,6 +34,90 @@ const CHECK_IN = [
   ["T01", "T0103", "Người Ba", "HCM", "✅", ""],
   ["T04", "T0405", "Người Năm", "Hà Nội", "✅", "M"],
 ];
+
+// Trang CHAM_CHEO_LOG_C2 (chặng 2): đầu bảng đúng như file thật ngày 25/12/2026, nội dung giả.
+const HEAD2 = [...HEAD.slice(0, 10), ...["Khung tư duy", "Nguyên lý", "Sơ đồ hoá", "Trình bày", "Phản biện", "Đặt câu hỏi"].flatMap((t) => [`${t} (★)`, `${t} — nhận xét`]),
+  "Điểm TB", "Mã thiết bị", "Trình duyệt", "community_id", "cohort", "Khoá", "Thôn người được chấm"];
+const LOG2 = [
+  HEAD2,
+  ["25/12/2026 19:10:00", "25/12/2026 19:11:00", "1", "CC-20261225", "Buổi", "T01", "T0101", "Người Một", "T0405", "Người Năm",
+    "5", "NX1", "4", "NX2", "3", "NX3", "5", "NX4", "4", "", "5", "NX6", "4.3", "MAY-BI-MAT", "TRINH-DUYET", "44", "K", "C2-1", "T04"],
+];
+
+describe("chặng 2 (từ 25/12/2026)", () => {
+  it("đọc đủ 6 tiêu chí đúng thứ tự, không lộ mã thiết bị", () => {
+    const d = buildDay({ log: LOG2, checkIn: CHECK_IN }, "2026-12-25", false);
+    expect(d.chang).toBe(2);
+    expect(d.luot).toHaveLength(1);
+    expect(d.luot[0]!.tieuChi.map((c) => [c.ten, c.diem, c.nhanXet])).toEqual([
+      ["Khung tư duy", "5", "NX1"], ["Nguyên lý", "4", "NX2"], ["Sơ đồ hoá", "3", "NX3"], ["Trình bày", "5", "NX4"], ["Phản biện", "4", ""], ["Đặt câu hỏi", "5", "NX6"]]);
+    expect(d.luot[0]).toMatchObject({ khoa: "C2-1", diemTB: "4.3", tomTat: "" });
+    expect(JSON.stringify(d)).not.toMatch(/MAY-BI-MAT|TRINH-DUYET/);
+  });
+  it("chưa có lượt nào thì trả danh sách trống; đổi tên tiêu chí thì dừng", () => {
+    expect(buildDay({ log: [HEAD2], checkIn: null }, "2026-12-25", false).luot).toEqual([]);
+    expect(() => parseLog([HEAD2.map((h) => (h === "Nguyên lý (★)" ? "Khác (★)" : h))], 2)).toThrow(/đổi cột/);
+  });
+  it("ngày trước 25/12 vẫn là chặng 1; nút chặng 1 mở buổi cuối", () => {
+    expect(buildDay({ log: LOG, checkIn: null }, "2026-11-20", false).chang).toBe(1);
+    expect(lastPhase1Day(LOG)).toBe("2026-11-20");
+    expect(lastPhase1Day([HEAD])).toBeNull();
+  });
+});
+
+describe("đồng hồ hẹn giờ do admin đặt", () => {
+  const at = (hh: number, mm: number, ss = 0) => new Date(Date.UTC(2026, 11, 25, hh - 7, mm, ss));
+  it("hiểu số phút và giờ kết thúc theo giờ Việt Nam", () => {
+    const now = at(19, 44, 15);
+    for (const t of ["10", "10p", "10 phút", " 10 Phút "]) expect(parseTimerInput(t, now)).toEqual({ endMs: now.getTime() + 600000 });
+    for (const t of ["20:30", "20h30", "20H30"]) expect(parseTimerInput(t, now)).toEqual({ endMs: at(20, 30).getTime() });
+    expect(parseTimerInput("21h", now)).toEqual({ endMs: at(21, 0).getTime() });
+    for (const t of ["", "abc", "0", "601", "25:00", "20:75", "19:44", "19:00", undefined]) expect(parseTimerInput(t, now)).toHaveProperty("error");
+    expect(parseTimerInput("7:30", at(6, 0))).toEqual({ endMs: at(7, 30).getTime() }); // trước 7 giờ sáng: vẫn đúng ngày Việt Nam
+  });
+  it("chưa có bảng thì coi như chưa hẹn; đặt lần đầu tự tạo bảng; lỗi khác không bị nuốt", async () => {
+    const { d1, raw } = createTestDb();
+    raw.exec("DROP TABLE stage_timer");
+    const now = at(19, 0);
+    expect(await readTimer(d1, now)).toBeNull();
+    await writeTimer(d1, now.getTime() + 60000, "test", now);
+    expect(await readTimer(d1, now)).toBe(now.getTime() + 60000);
+    expect(await readTimer(d1, at(19, 3))).toBeNull(); // hết giờ quá 1 phút
+    const broken = { prepare: () => { throw new Error("D1 bận"); } } as unknown as D1Database;
+    await expect(readTimer(broken, now)).rejects.toThrow("D1 bận");
+  });
+  it("ai cũng đọc được; chỉ admin đặt và dừng được, khách và coach bị từ chối", async () => {
+    const { d1 } = createTestDb();
+    const env = testEnv(d1, { ACCESS_TEAM_DOMAIN: "nhom-gia.cloudflareaccess.com", ACCESS_AUD: "aud-gia" });
+    const O = "https://nskt-hub.invalid", U = `${O}/cham-cheo-moi/api/hen-gio`;
+    const loginAs = async (phone: string, role: string) => {
+      const code = await createUser(d1, { phone, name: "Giả", role }, "test", new Date());
+      const r = await app.request(`${O}/kich-hoat`, { method: "POST", headers: { Origin: O, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ sdt: phone, ma: code, mk: "matkhau-gia-1", mk2: "matkhau-gia-1" }).toString() }, env);
+      return (r.headers.get("set-cookie") ?? "").split(";")[0]!;
+    };
+    const post = (body: unknown, cookie = "", origin = O) => app.request(U, { method: "POST", headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" }, body: JSON.stringify(body) }, env);
+    const get = async () => ((await (await app.request(U, {}, env)).json()) as { ketThuc: number | null }).ketThuc;
+    const admin = await loginAs("0900000333", "admin"), coach = await loginAs("0900000111", "coach");
+    expect((await post({ gio: "10" })).status).toBe(403);
+    expect((await post({ gio: "10" }, coach)).status).toBe(403);
+    expect((await post({ gio: "10" }, admin, "https://la.invalid")).status).toBe(403);
+    expect(await get()).toBeNull();
+    expect((await post({ gio: "abc" }, admin)).status).toBe(400);
+    expect((await post({ gio: "10" }, admin)).status).toBe(200);
+    expect(await get()).toBeGreaterThan(Date.now() + 590_000);
+    expect((await post({ dung: true }, coach)).status).toBe(403);
+    expect((await post({ dung: true }, admin)).status).toBe(200);
+    expect(await get()).toBeNull();
+    // Trang điều khiển trong Quản trị
+    const page = (cookie: string, init: RequestInit = {}) => app.request(`${O}/quan-tri/hen-gio`, { ...init, headers: { Origin: O, Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" } }, env);
+    expect((await page(coach, { method: "POST", body: "gio=25" })).status).toBe(403);
+    expect((await page(admin, { method: "POST", body: "gio=25" })).status).toBe(303);
+    expect(await (await page(admin)).text()).toContain("Đang đếm ngược");
+    const phien = async (cookie: string) => (await app.request(`${O}/cham-cheo-moi/api/phien`, { headers: { Cookie: cookie } }, env)).json();
+    expect(await phien(admin)).toMatchObject({ vaiTro: "btc", admin: true });
+    expect(await phien(coach)).toMatchObject({ vaiTro: "btc", admin: false });
+  });
+});
 
 describe("màn hình chấm chéo mới: đọc bảng tính", () => {
   it("mã đợt → ngày học, buổi thứ mấy", () => {
@@ -149,7 +235,7 @@ describe("màn hình chấm chéo mới: đường dẫn dữ liệu", () => {
     const env = await setup();
     vi.stubGlobal("fetch", fakeGoogle().fetchImpl);
     const ph = await (await app.request(`${HUB}/cham-cheo-moi/api/phien`, {}, env)).json();
-    expect(ph).toEqual({ vaiTro: "khach" });
+    expect(ph).toEqual({ vaiTro: "khach", chang2Tu: "2026-12-25" });
     const res = await app.request(`${HUB}/cham-cheo-moi/api/ket-qua?ngay=2026-11-20`, {}, env);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toContain("no-store");
