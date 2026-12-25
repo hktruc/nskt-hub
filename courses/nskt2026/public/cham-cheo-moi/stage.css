@@ -238,11 +238,13 @@ body[data-sum="1"] .summary-panel { display: block; }
 .s-note { font-size: .52em; color: var(--muted); text-align: center; }
 
 /* Thanh điều khiển */
+#summaryBtn { background: #fff6da; border-color: #e2b13c; }
 .controls { display: flex; justify-content: center; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
 
 /* Chế độ chiếu: sau vài giây không chạm chuột, ẩn thanh điều khiển và con trỏ cho gọn */
-.controls, .account { transition: opacity .4s; }
-body.quiet .controls, body.quiet .account { opacity: 0; pointer-events: none; }
+.controls > *, .account { transition: opacity .4s; }
+/* Nút Tổng kết luôn nhìn thấy, để ai đứng ở máy chiếu cũng mở được bảng xếp hạng */
+body.quiet .controls > :not(#summaryBtn), body.quiet .account { opacity: 0; pointer-events: none; }
 body.quiet, body.quiet * { cursor: none !important; }
 
 /* Cá bơi nền */
