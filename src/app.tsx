@@ -9,7 +9,7 @@ import { teamCodes } from "./domain/teams";
 import { PUBLIC_VIEWER } from "./pages/discipline";
 import { STAGE_HOME, STAGE_ROUTES, forwardToStage } from "./chamcheo/proxy";
 import { buildDay, lastPhase1Day, loadSource, phaseOf } from "./chamcheo/live";
-import { parseTimerInput, readTimer, writeTimer } from "./chamcheo/timer";
+import { parseTimerInput, readSummary, readTimer, writeSummary, writeTimer } from "./chamcheo/timer";
 import { StageTimerPage } from "./pages/stage-timer";
 import { loadFund } from "./fund/read";
 import { FundMessagePage, FundPage } from "./pages/fund";
@@ -234,7 +234,8 @@ if (featureOn("chamCheo")) {
   app.get("/cham-cheo-moi/api/hen-gio", async (c) => {
     noStore(c);
     const now = new Date();
-    return c.json(timerJson(await readTimer(c.env.DB, now), now));
+    const [end, tongKet] = await Promise.all([readTimer(c.env.DB, now), readSummary(c.env.DB, now)]);
+    return c.json({ ...timerJson(end, now), tongKet });
   });
   app.post("/cham-cheo-moi/api/hen-gio", async (c) => {
     noStore(c);
@@ -511,13 +512,17 @@ app.get("/quan-tri", (c) => adminPage(c, { notice: ADMIN_NOTICES[c.req.query("tb
 if (featureOn("chamCheo")) {
   app.get("/quan-tri/hen-gio", async (c) => {
     const now = new Date();
-    return c.html(<StageTimerPage endMs={await readTimer(c.env.DB, now)} now={now} />);
+    return c.html(<StageTimerPage endMs={await readTimer(c.env.DB, now)} summary={(await readSummary(c.env.DB, now)) !== null} now={now} />);
   });
   app.post("/quan-tri/hen-gio", async (c) => {
     const f = await c.req.formData();
     const now = new Date();
+    if (f.get("tongket")) {
+      await writeSummary(c.env.DB, f.get("tongket") === "hien", c.get("email"), now);
+      return c.redirect("/quan-tri/hen-gio", 303);
+    }
     const r = f.get("dung") ? { endMs: null } : parseTimerInput(f.get("gio"), now);
-    if ("error" in r) return c.html(<StageTimerPage endMs={await readTimer(c.env.DB, now)} now={now} error={r.error} />, 400);
+    if ("error" in r) return c.html(<StageTimerPage endMs={await readTimer(c.env.DB, now)} summary={(await readSummary(c.env.DB, now)) !== null} now={now} error={r.error} />, 400);
     await writeTimer(c.env.DB, r.endMs, c.get("email"), now);
     return c.redirect("/quan-tri/hen-gio", 303);
   });

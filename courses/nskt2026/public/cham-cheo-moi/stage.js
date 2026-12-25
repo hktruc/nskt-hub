@@ -143,7 +143,7 @@ export function startStage(opts) {
     timerBusy = true;
     const seq = timerSeq;
     // Mất mạng thì giữ đồng hồ đang chạy; admin vừa đặt giờ mới thì bỏ câu trả lời cũ.
-    try { const d = await api.henGio(); if (seq === timerSeq) applyTimer(d); } catch { /* thử lại lần sau */ } finally { timerBusy = false; }
+    try { const d = await api.henGio(); if (seq === timerSeq) applyTimer(d); remoteSummary(d.tongKet ?? null); } catch { /* thử lại lần sau */ } finally { timerBusy = false; }
   }
   async function sendTimer(body) {
     timerSeq++;
@@ -265,7 +265,8 @@ export function startStage(opts) {
 
   // ---------- Màn hình tổng kết: top 3 đầu, top 3 cuối (chỉ người được chấm), số chưa chấm / chưa được chấm ----------
   // Bấm "🏆 Tổng kết" (hoặc phím T) để mở, bấm lại (hoặc Esc) để về chỗ đang chiếu. Trong lúc mở vẫn tự cập nhật lượt mới.
-  let hadIdleS = false;
+  // Tự hiện khoảng 30 giây, cứ 5 phút một lần; admin cũng mở / đóng được từ xa ở /quan-tri/hen-gio.
+  let hadIdleS = false, sumTimer = null, remoteAt = null, byRemote = false;
   const diemText = (n) => n.toFixed(2).replace(".", ",");
   function rankCard(p, kind) {
     const mark = kind === "dau" ? ["🥇", "🥈", "🥉"][p.hang - 1] : `#${p.hang}`;
@@ -294,6 +295,8 @@ export function startStage(opts) {
     while (over() && size > 9) { size -= 0.5; g.style.fontSize = `${size}px`; }
   }
   function setSummary(open) {
+    clearTimeout(sumTimer);
+    byRemote = false;
     S.sum = open;
     document.body.dataset.sum = open ? "1" : "0";
     $("#summaryBtn").textContent = open ? "↩ Đóng tổng kết" : "🏆 Tổng kết";
@@ -312,6 +315,22 @@ export function startStage(opts) {
     if (S.queue.length && !S.eventMode) { startNextEvent(); return; }
     if (S.guide) drawGuide(); else refit();
     if (!S.playing && hadIdleS && !S.pinned) startIdle();
+  }
+
+  /** Tự hiện định kỳ (hôm nay, đã có hơn 3 người được chấm), rồi tự đóng và chiếu tiếp đúng chỗ. */
+  function popSummary() {
+    if (S.guide || S.sum || !isToday() || !S.loaded || root.querySelector("dialog[open]") || rankReceived(S.records).tong <= 3) return;
+    toggleSummary();
+    sumTimer = setTimeout(toggleSummary, guideShowMs);
+  }
+  /** Lệnh từ xa: `at` đổi thành lúc bấm "Hiện" thì mở và giữ nguyên; về null thì đóng (chỉ khi do lệnh từ xa mở). */
+  function remoteSummary(at) {
+    if (at === remoteAt || !S.loaded) return;
+    remoteAt = at;
+    if (at) {
+      if (S.sum) clearTimeout(sumTimer); else toggleSummary();
+      byRemote = true;
+    } else if (S.sum && byRemote) toggleSummary();
   }
 
   function renderEmpty(message, { invite = false } = {}) {
@@ -808,7 +827,9 @@ export function startStage(opts) {
     renderEmpty("Đang tải dữ liệu của ngày hôm nay…");
     await sync(true).catch(() => {});
     pollTimer = setInterval(() => sync(false).catch(() => {}), pollMs);
-    guideLoop = setInterval(popGuide, guideEveryMs);
+    // Luân phiên: tổng kết, rồi hướng dẫn kèm mã QR; mỗi thứ một lần trong mỗi `guideEveryMs`.
+    let turn = 0;
+    guideLoop = setInterval(() => (turn++ % 2 ? popGuide : popSummary)(), guideEveryMs / 2);
   })();
 
   return {
@@ -817,6 +838,6 @@ export function startStage(opts) {
     switchDay,
     /** Nhảy tới trang n của lượt đang chiếu (dùng khi kiểm tra). */
     showPage(n) { S.page = Math.max(0, Math.min(n, S.pages.length - 1)); renderPage(); },
-    destroy() { stopRead(); clearInterval(guideLoop); clearTimeout(guideTimer); clearInterval(freshTimer); clearInterval(countdownTimer); clearInterval(timerPoll); clearTimeout(quietTimer); clearTimeout(signalTimer); clearInterval(idleTimer); clearInterval(pollTimer); controller?.abort(); },
+    destroy() { stopRead(); clearInterval(guideLoop); clearTimeout(guideTimer); clearTimeout(sumTimer); clearInterval(freshTimer); clearInterval(countdownTimer); clearInterval(timerPoll); clearTimeout(quietTimer); clearTimeout(signalTimer); clearInterval(idleTimer); clearInterval(pollTimer); controller?.abort(); },
   };
 }
