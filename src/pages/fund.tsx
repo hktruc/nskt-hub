@@ -2,14 +2,14 @@ import { teamLabel, type TeamCode } from "../domain/teams";
 import { Layout } from "../layout";
 import { summarize, type FundData, type FundMember } from "../fund/read";
 
-// Quỹ gieo hạt (chỉ BTC, coach, admin): số tiền học viên bị trừ dần vì vi phạm kỷ luật, từ số tiền cam kết đã đóng khi vào khóa.
+// Quỹ gieo hạt (công khai từ 30/12/2026, `publicPage` = bản không có menu nội bộ): số tiền học viên bị trừ dần vì vi phạm kỷ luật, từ số tiền cam kết đã đóng khi vào khóa.
 
 /** 1125000 → "1.125.000 đ". */
 export const money = (n: number) => `${n < 0 ? "−" : ""}${Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")} đ`;
 /** "2026-11-20" → "20-11-2026". */
 export const ddmmyyyy = (day: string) => `${day.slice(8, 10)}-${day.slice(5, 7)}-${day.slice(0, 4)}`;
 
-export function FundPage(props: { day: string; data: FundData; team: string }) {
+export function FundPage(props: { day: string; data: FundData; team: string; publicPage?: boolean }) {
   const all = props.data.members;
   const s = summarize(all);
   const teamCodes = s.teams.map((t) => t.team);
@@ -17,7 +17,7 @@ export function FundPage(props: { day: string; data: FundData; team: string }) {
   const people: FundMember[] = all.filter((m) => !team || m.team === team).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "vi"));
   const shown = team ? s.teams.find((t) => t.team === team) : null;
   return (
-    <Layout title="Quỹ gieo hạt">
+    <Layout title="Quỹ gieo hạt" publicPage={props.publicPage}>
       <h1>Quỹ gieo hạt</h1>
       <p class="muted small">
         Tính đến ngày <b>{ddmmyyyy(props.day)}</b>
@@ -141,9 +141,9 @@ export function FundPage(props: { day: string; data: FundData; team: string }) {
   );
 }
 
-export function FundMessagePage(props: { title: string; message: string }) {
+export function FundMessagePage(props: { title: string; message: string; publicPage?: boolean }) {
   return (
-    <Layout title="Quỹ gieo hạt">
+    <Layout title="Quỹ gieo hạt" publicPage={props.publicPage}>
       <h1>Quỹ gieo hạt</h1>
       <div class="card-item">
         <b>{props.title}</b>

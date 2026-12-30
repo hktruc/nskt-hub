@@ -273,6 +273,33 @@ if (featureOn("chamCheo")) {
   });
 }
 
+// ---- Quỹ gieo hạt: tiền học viên bị trừ vì vi phạm kỷ luật, theo đội và cá nhân (chỉ đọc bảng tính) ----
+async function fundPage(c: Context<AppEnv>, publicPage: boolean) {
+  c.header("Cache-Control", "private, no-store");
+  try {
+    const r = await loadFund(c.env, new Date());
+    if (r.status === "chua-cau-hinh") {
+      const message = publicPage ? "Trang chưa sẵn sàng. Bạn quay lại sau nhé." : "Chưa khai báo bảng tính kỷ luật hoặc chưa có khóa đọc Google Sheet.";
+      return c.html(<FundMessagePage title="Chưa cấu hình nguồn dữ liệu" message={message} publicPage={publicPage} />, 503);
+    }
+    return c.html(<FundPage day={vietnamDay(new Date())} data={r.data} team={(c.req.query("doi") ?? "").toUpperCase()} publicPage={publicPage} />);
+  } catch (e) {
+    // Người xem công khai không cần thấy chi tiết lỗi kỹ thuật của nguồn.
+    const msg = !publicPage && e instanceof SheetsError ? e.message : "Không đọc được bảng tính kỷ luật.";
+    return c.html(<FundMessagePage title="Chưa tải được số liệu" message={`${msg} Thử tải lại sau ít phút.`} publicPage={publicPage} />, 502);
+  }
+}
+// Công khai (chủ dự án quyết định 30/12/2026): ai có link cũng xem được, không có menu nội bộ.
+// BTC, coach, admin đã đăng nhập thì đi tiếp xuống bản có menu.
+if (featureOn("gieoHat") && featureOn("publicGieoHat")) {
+  app.get("/gieo-hat", async (c, next) => {
+    const user = await sessionUser(c.env.DB, getCookie(c, SESSION_COOKIE), new Date());
+    if (user && canUseFullApp(user)) return next();
+    c.header("X-Robots-Tag", "noindex, nofollow");
+    return fundPage(c, true);
+  });
+}
+
 app.use("*", async (c, next) => {
   // Thao tác ghi chỉ nhận từ chính trang của ứng dụng.
   if (c.req.method !== "GET" && c.req.method !== "HEAD" && !sameOrigin(c)) {
@@ -317,18 +344,8 @@ app.use("*", async (c, next) => {
   }
 });
 
-// ---- Quỹ gieo hạt: tiền học viên bị trừ vì vi phạm kỷ luật, theo đội và cá nhân (BTC, coach, admin; chỉ đọc bảng tính) ----
-app.get("/gieo-hat", async (c) => {
-  c.header("Cache-Control", "private, no-store");
-  try {
-    const r = await loadFund(c.env, new Date());
-    if (r.status === "chua-cau-hinh") return c.html(<FundMessagePage title="Chưa cấu hình nguồn dữ liệu" message="Chưa khai báo bảng tính kỷ luật hoặc chưa có khóa đọc Google Sheet." />, 503);
-    return c.html(<FundPage day={vietnamDay(new Date())} data={r.data} team={(c.req.query("doi") ?? "").toUpperCase()} />);
-  } catch (e) {
-    const msg = e instanceof SheetsError ? e.message : "Không đọc được bảng tính kỷ luật.";
-    return c.html(<FundMessagePage title="Chưa tải được số liệu" message={`${msg} Thử tải lại sau ít phút.`} />, 502);
-  }
-});
+// ---- Quỹ gieo hạt: bản đầy đủ menu cho BTC, coach, admin (bản công khai khai báo phía trên, trước phần kiểm tra đăng nhập) ----
+app.get("/gieo-hat", (c) => fundPage(c, false));
 
 // ---- Tài khoản của chính mình ----
 app.get("/tai-khoan", (c) => c.html(<AccountPage user={c.get("user")} notice={c.req.query("tb") === "doi-mk" ? "Đã đổi mật khẩu." : undefined} />));

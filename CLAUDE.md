@@ -69,7 +69,8 @@ Tài khoản Cloudflare `6cf1ac5bfc7c2176ed31399545ce50db` (mã này không ph�
 | `reports` | Mục Báo cáo thống kê `/bao-cao` | ✅ | ❌ |
 | `faq` | Câu hỏi học viên → FAQ (AI biên tập) + FAQ công khai | ✅ | ❌ |
 | `chamCheo` | Màn hình chiếu chấm chéo lớp offline gắn vào `/cham-cheo` (Worker riêng, nskt-hub chỉ chuyển tiếp) | ✅ | ❌ |
-| `gieoHat` | Quỹ gieo hạt `/gieo-hat`: tiền học viên bị trừ vì vi phạm kỷ luật, theo đội và cá nhân (chỉ BTC / coach / admin) | ✅ | ❌ |
+| `gieoHat` | Quỹ gieo hạt `/gieo-hat`: tiền học viên bị trừ vì vi phạm kỷ luật, theo đội và cá nhân | ✅ | ❌ |
+| `publicGieoHat` | Quỹ gieo hạt xem không cần đăng nhập (từ 30/12) | ✅ | ❌ |
 | `discipline` | Kỷ luật: lỗi nhẹ / nặng, Zoom, camera, trưởng nhóm, duyệt miễn | ❌ (chưa định nghĩa) | ✅ |
 
 Các trường khác của hồ sơ: `home` (trang chủ là `overview` hoặc `discipline`), `publicPath` (link công khai của phần kỷ luật), `discipline` (quy tắc lỗi, giờ Zoom, các mục nhật ký nhóm), `faq.sources` (câu nào trong bài tuần là nguồn FAQ), `scoring`, `grading`, `attendance`, `teams`, `brand`.
@@ -117,7 +118,8 @@ Các trường khác của hồ sơ: `home` (trang chủ là `overview` hoặc `
 ## [nskt-hub] Quỹ gieo hạt `/gieo-hat` (20/11)
 
 Chủ dự án nhờ thống kê, cho BTC, tổng số tiền các thành viên đã "gieo hạt" vào quỹ khóa học: tiền học viên bị trừ dần khi vi phạm kỷ luật, từ số tiền cam kết đã đóng khi vào khóa (mỗi người một mức), tính đến ngày hôm nay (dd-mm-yyyy), theo đội và theo cá nhân.
-- Nguồn: file Google Sheet **"NSKT2026 — KỶ LUẬT TỔNG"** (`SHEET_KYLUAT_ID` trong `wrangler.jsonc`), tab `TONG_HOP` (cột "Trừ cá nhân", "Trừ do đội", "Tổng trừ"); bảng tính tự cập nhật 15 phút một lần, do hệ thống kỷ luật của BTC quản lý. Code ở `src/fund/read.ts`, trang `src/pages/fund.tsx`. **Chỉ đọc, không lưu vào D1** (tên và tiền chỉ đi từ bảng tính tới màn hình BTC). Đệm 60 giây. Đổi cột đầu bảng thì dừng và báo lỗi.
+- **Công khai từ 30/12/2026** (chủ dự án yêu cầu, thay quyết định "chỉ BTC / coach / admin"): ai có link `/gieo-hat` cũng xem được, không cần đăng nhập. Người xem công khai thấy đúng nội dung BTC thấy (họ tên, đội, trạng thái như "Bảo lưu", số tiền bị trừ của từng người) nhưng không có menu nội bộ và không thấy chi tiết lỗi kỹ thuật. Có `noindex`. Muốn đóng lại: `publicGieoHat: false` ở hồ sơ khóa.
+- Nguồn: file Google Sheet **"NSKT2026 — KỶ LUẬT TỔNG"** (`SHEET_KYLUAT_ID` trong `wrangler.jsonc`), tab `TONG_HOP` (cột "Trừ cá nhân", "Trừ do đội", "Tổng trừ"); bảng tính tự cập nhật 15 phút một lần, do hệ thống kỷ luật của BTC quản lý. Code ở `src/fund/read.ts`, trang `src/pages/fund.tsx`. **Chỉ đọc, không lưu vào D1** (tên và tiền chỉ đi từ bảng tính tới trang này). Đệm 60 giây. Đổi cột đầu bảng thì dừng và báo lỗi.
 - Giả định chưa được chủ dự án xác nhận: tính **cả người đã rời lớp** (phần đã gieo hạt đến lúc rời được giữ), tính theo **đội hiện tại** của học viên, dòng không thuộc 12 đội bị bỏ, tổng = cộng cột "Tổng trừ" (lỗi cá nhân + bị trừ theo đồng đội, mỗi khoản là tiền của một người khác nhau nên không cộng trùng).
 - Bảng tính còn tab `TRU_TIEN`, `SO_CAI` (sổ cái từng lỗi), `BIEN_DONG`: chưa dùng; có thể bổ sung thống kê theo tuần hoặc theo loại lỗi nếu chủ dự án muốn.
 
@@ -292,7 +294,7 @@ Chỉ tính các bài có hạn nộp **sau 29/09/2026**.
 
 - **Đăng nhập nội bộ** (`src/users/accounts.ts`): số điện thoại + mật khẩu (PBKDF2-SHA256 100.000 vòng), kích hoạt bằng mã một lần 8 ký tự (lưu dạng băm, hết hạn 7 ngày). Cookie phiên `nskt_s` (HttpOnly, Secure, SameSite=Lax, 30 ngày), chỉ lưu băm SHA-256 trong `user_sessions`. Sai 5 lần thì khóa 15 phút. Cấp mã mới hoặc thu hồi thì hủy mọi phiên. Thao tác ghi (POST) kiểm tra tiêu đề `Origin`.
 - **Vai trò**: `admin` (vào được `/quan-tri`, tạo mọi tài khoản), `btc`, `coach` (toàn quyền nội bộ trừ `/quan-tri`), `phung_su` ([nskt-hub], chỉ `/cham` và `/tai-khoan`, chỉ đội được giao theo tuần), `truong_nhom` ([45n-hub], chỉ nhóm mình: `/ky-luat/nhom`, `/ky-luat/zoom`, `/ky-luat/hv`, `/tai-khoan`). Ai được giao đội / nhóm thì lưu ở `grader_team_plans`.
-- **Trang công khai**: [nskt-hub] `/bang-xep-hang` và `/bang-xep-hang/hv/<mã>` (hạng, họ tên, đội, %, màu, điểm theo tuần, thứ hạng các tuần, mục FAQ đã đăng); [45n-hub] `/45ngaydonghanh/*` (5 trang chỉ xem). Không hiện số điện thoại, email, cảnh báo, nội dung bài, lý do miễn, nhật ký nhóm, tên người chấm hay người duyệt. Có header `noindex`.
+- **Trang công khai**: [nskt-hub] `/bang-xep-hang` và `/bang-xep-hang/hv/<mã>` (hạng, họ tên, đội, %, màu, điểm theo tuần, thứ hạng các tuần, mục FAQ đã đăng) và `/gieo-hat` (họ tên, đội, trạng thái, số tiền bị trừ); [45n-hub] `/45ngaydonghanh/*` (5 trang chỉ xem). Không hiện số điện thoại, email, cảnh báo, nội dung bài, lý do miễn, nhật ký nhóm, tên người chấm hay người duyệt. Có header `noindex`.
 - Mọi trang nội bộ cần đăng nhập số điện thoại, hoặc mã Cloudflare Access hợp lệ (ứng dụng tự kiểm tra chữ ký và AUD, `src/auth.ts`). Chưa đăng nhập thì hiện trang "Cần đăng nhập" (mã 401 hoặc 503).
 - `LOCAL_DEV_NO_AUTH=true` chỉ có tác dụng trên localhost, chỉ đặt trong `.dev.vars` (không commit; xóa sau khi chạy thử).
 
