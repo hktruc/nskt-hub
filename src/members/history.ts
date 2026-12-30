@@ -3,6 +3,7 @@
 // Một người có thể có nhiều dòng (chuyển đội thì đổi mã Cư Dân): ngày vào = lần xuất hiện đầu tiên, ngày rời = của dòng cuối nếu có.
 
 import { normPhone } from "../attendance/offline";
+import { ON_DH3G_SQL } from "../dh3g/active";
 import type { Env } from "../env";
 import { accessToken, parseServiceAccount, readRange, SheetsError } from "../google/sheets";
 import { SCORING } from "../scoring/config";
@@ -46,7 +47,7 @@ export async function syncMemberHistory(env: Env, now: Date, fetchImpl: typeof f
     const token = await accessToken(sa, now, fetchImpl);
     const spans = parseMemberHistory(await readRange(token, env.SHEET_KYLUAT_ID, MEMBER_RANGE, fetchImpl));
     if (spans.length === 0) throw new SheetsError("Tab THANH_VIEN không có dòng thành viên nào, giữ nguyên dữ liệu cũ.");
-    const learners = (await env.DB.prepare("SELECT id, phone FROM learners").all<{ id: number; phone: string | null }>()).results;
+    const learners = (await env.DB.prepare(`SELECT l.id, l.phone FROM learners l WHERE ${ON_DH3G_SQL}`).all<{ id: number; phone: string | null }>()).results;
     const byPhone = new Map<string, number>();
     for (const l of learners) {
       const p = normPhone(l.phone);

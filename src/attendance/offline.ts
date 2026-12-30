@@ -4,6 +4,7 @@
 
 import { COURSE } from "../course";
 import { vietnamDay } from "../dates";
+import { ON_DH3G_SQL } from "../dh3g/active";
 import { isLearnerTeam, teamCode } from "../domain/teams";
 import type { Env } from "../env";
 import { accessToken, parseServiceAccount, readRange, SheetsError } from "../google/sheets";
@@ -139,7 +140,7 @@ export async function syncOfflineAttendance(env: Env, now: Date, fetchImpl: type
     const { residents, records, names, regions } = parseCheckIn(checkIn);
     const phoneOf = parseRoster(roster);
     const learners = (
-      await env.DB.prepare("SELECT l.id, l.phone, l.full_name, t.name AS team_name FROM learners l LEFT JOIN teams t ON t.id = l.team_id").all<{
+      await env.DB.prepare(`SELECT l.id, l.phone, l.full_name, t.name AS team_name FROM learners l LEFT JOIN teams t ON t.id = l.team_id WHERE ${ON_DH3G_SQL}`).all<{
         id: number;
         phone: string | null;
         full_name: string | null;
