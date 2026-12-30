@@ -1,6 +1,7 @@
 // Số liệu cho các báo cáo thống kê. Chỉ học viên thuộc 12 đội.
 
 import { addDays, mondayOf, vietnamDay } from "../dates";
+import { ON_DH3G_SQL } from "../dh3g/active";
 import { isLearnerTeam, teamCode } from "../domain/teams";
 import { mediaOfAnswers } from "../domain/media";
 import { SCORING } from "../scoring/config";
@@ -9,7 +10,7 @@ export type Learner = { id: number; name: string; team: string };
 
 export async function loadRoster(db: D1Database): Promise<Learner[]> {
   const rows = (
-    await db.prepare("SELECT l.id, l.full_name, t.name AS team_name FROM learners l LEFT JOIN teams t ON t.id = l.team_id").all<{ id: number; full_name: string | null; team_name: string | null }>()
+    await db.prepare(`SELECT l.id, l.full_name, t.name AS team_name FROM learners l LEFT JOIN teams t ON t.id = l.team_id WHERE ${ON_DH3G_SQL}`).all<{ id: number; full_name: string | null; team_name: string | null }>()
   ).results;
   return rows
     .map((r) => ({ id: r.id, name: r.full_name ?? `#${r.id}`, team: teamCode(r.team_name) }))

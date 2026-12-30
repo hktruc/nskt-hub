@@ -1,4 +1,5 @@
 import { addDays } from "../dates";
+import { ON_DH3G_SQL } from "../dh3g/active";
 import { loadLearnerQuality, type LearnerQuality } from "../grading/stats";
 import { isLearnerTeam, teamCode } from "../domain/teams";
 import { COLOR_LABEL, SCORING, colorOf, type Color } from "./config";
@@ -130,7 +131,7 @@ export function rank(
 const ROWS_SQL = `SELECT sc.learner_id, l.full_name, t.name AS team_name, sc.due_at, sc.earned, sc.max,
                 sc.on_time_videos, sc.hours_early, sc.provisional
          FROM scores sc JOIN learners l ON l.id = sc.learner_id LEFT JOIN teams t ON t.id = l.team_id
-         WHERE sc.due_at >= ?`;
+         WHERE sc.due_at >= ? AND ${ON_DH3G_SQL}`;
 
 async function loadRows(db: D1Database): Promise<ScoreRow[]> {
   return (await db.prepare(ROWS_SQL).bind(SCORING.startDate).all<ScoreRow>()).results;
@@ -164,7 +165,7 @@ async function loadBasics(db: D1Database, ids: number[]): Promise<Map<number, { 
   const out = new Map<number, { name: string; team: string }>();
   if (!ids.length) return out;
   const res = await db
-    .prepare(`SELECT l.id, l.full_name, t.name AS team_name FROM learners l LEFT JOIN teams t ON t.id = l.team_id WHERE l.id IN (${ids.map(() => "?").join(",")})`)
+    .prepare(`SELECT l.id, l.full_name, t.name AS team_name FROM learners l LEFT JOIN teams t ON t.id = l.team_id WHERE l.id IN (${ids.map(() => "?").join(",")}) AND ${ON_DH3G_SQL}`)
     .bind(...ids)
     .all<{ id: number; full_name: string | null; team_name: string | null }>();
   for (const r of res.results) {
