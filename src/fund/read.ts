@@ -1,6 +1,6 @@
 // Quỹ gieo hạt: số tiền học viên đã bị trừ dần (do vi phạm kỷ luật) từ số tiền cam kết đã đóng khi vào khóa.
 // Nguồn: file Google Sheet "NSKT2026 — KỶ LUẬT TỔNG", tab TONG_HOP (tự cập nhật 15 phút một lần, do hệ thống kỷ luật của BTC quản lý).
-// CHỈ ĐỌC. Không lưu gì vào D1: tên và số tiền của học viên chỉ đi từ bảng tính tới màn hình BTC.
+// CHỈ ĐỌC. Không lưu gì vào D1: tên và số tiền của học viên chỉ đi từ bảng tính tới trang /gieo-hat.
 
 import type { Env } from "../env";
 import { accessToken, parseServiceAccount, readRange, SheetsError } from "../google/sheets";

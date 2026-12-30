@@ -77,7 +77,7 @@ afterEach(() => {
   resetFundCache();
 });
 
-describe("quỹ gieo hạt: trang cho BTC", () => {
+describe("quỹ gieo hạt: trang web", () => {
   const HUB = "https://nskt-hub.invalid";
   async function setup(extra = {}) {
     const { d1 } = createTestDb();
@@ -119,13 +119,39 @@ describe("quỹ gieo hạt: trang cho BTC", () => {
     expect(t2.split("Theo cá nhân")[1]).not.toContain("Người Giả Một");
   });
 
-  it("chưa đăng nhập hoặc ban phụng sự không xem được", async () => {
-    const { call, ps } = await setup();
-    const fetchSpy = vi.fn(fakeGoogle().fetchImpl);
-    vi.stubGlobal("fetch", fetchSpy);
-    expect((await call("/gieo-hat")).status).toBeGreaterThanOrEqual(401);
-    expect((await call("/gieo-hat", ps)).status).toBe(403);
-    expect(fetchSpy).not.toHaveBeenCalled();
+  it("công khai: chưa đăng nhập vẫn xem được, không có menu nội bộ, không lộ điện thoại / email / mã cư dân", async () => {
+    const { call, coach, ps } = await setup();
+    // Dữ liệu nguồn có thêm cột điện thoại, email: không được lọt ra trang.
+    const extra = TONG_HOP.map((r, i) => (i === 1 ? [...r, "SĐT", "Email"] : i > 1 && r.length ? [...r, "0912345678", "gia@example.com"] : r));
+    const g = fakeGoogle();
+    vi.stubGlobal("fetch", (async (u: RequestInfo | URL, init?: RequestInit) => (String(u).includes("FILE-KY-LUAT") ? json({ values: extra }) : g.fetchImpl(u, init))) as typeof fetch);
+    for (const cookie of [undefined, ps, "nskt_s=ma-sai"]) {
+      const res = await call("/gieo-hat", cookie);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("x-robots-tag")).toContain("noindex");
+      expect(res.headers.get("cache-control")).toContain("no-store");
+      const html = await res.text();
+      expect(html).toContain("2.500.000 đ");
+      expect(html).toContain("Người Giả Hai");
+      for (const kin of ["0912345678", "gia@example.com", "T0101", "/quan-tri", "/du-lieu", "/tai-khoan", 'href="/"', "<form"]) expect(html).not.toContain(kin);
+    }
+    const t2 = await (await call("/gieo-hat?doi=T02")).text();
+    expect(t2.split("Theo cá nhân")[1]).not.toContain("Người Giả Một");
+    // BTC đã đăng nhập vẫn có menu.
+    expect(await (await call("/gieo-hat", coach)).text()).toContain("/du-lieu");
+  });
+
+  it("chỉ mở đúng trang quỹ: các trang nội bộ khác vẫn phải đăng nhập", async () => {
+    const { call } = await setup();
+    for (const p of ["/", "/gieo-hat/khac", "/nop-bai", "/bao-cao", "/canh-bao", "/du-lieu", "/quan-tri", "/faq"]) expect((await call(p)).status, p).toBeGreaterThanOrEqual(401);
+  });
+
+  it("nguồn lỗi: người xem công khai không thấy chi tiết kỹ thuật", async () => {
+    const { call } = await setup();
+    vi.stubGlobal("fetch", fakeGoogle({ deny: true }).fetchImpl);
+    const res = await call("/gieo-hat");
+    expect(res.status).toBe(502);
+    expect(await res.text()).not.toContain("tài khoản dịch vụ");
   });
 
   it("chưa cấu hình: báo rõ, không gọi Google; nguồn lỗi: báo bằng lời dễ hiểu", async () => {

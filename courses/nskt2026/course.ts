@@ -109,6 +109,7 @@ export const COURSE: CourseConfig = {
     faq: true,
     chamCheo: true,
     gieoHat: true,
+    publicGieoHat: true, // chủ dự án quyết định 30/12/2026
     discipline: false,
   },
 };

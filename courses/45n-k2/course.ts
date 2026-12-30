@@ -70,6 +70,7 @@ export const COURSE: CourseConfig = {
     faq: false,
     chamCheo: false,
     gieoHat: false,
+    publicGieoHat: false,
     discipline: true,
   },
 };
